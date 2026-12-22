@@ -1,0 +1,142 @@
+---
+description: "Optional main conversation that delegates tasks to independent Sessions and receives their results."
+kind: "package-bundle"
+---
+
+# @deepseek-ai/dsh-superagent
+
+English | [中文](README.zh.md)
+
+## Summary
+
+Give a project one conversation to talk to. The main conversation splits a request into tasks, starts one independent Session per task, and brings each result back, so a person follows the project without opening every Session. The Host records each task and tells the main conversation when a worker stops without a report.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+In Web or Desktop, enable **Super agent** on the Plugins page, then start a Session with the **Main conversation** preset and describe the work. A profile may instead select `@deepseek-ai/dsh-superagent` in `dsh.profile.bundles`. The bundle mounts the task service and two Agent presets:
+
+| Preset | Role | Tools |
+|---|---|---|
+| `superagent` | Main conversation | `task_create`, `task_send`, `task_list`, `task_read`, `task_stop`, `ask_user_question` |
+| `superagent-worker` | Works on one task | shell, files, search, jobs, skills, to-do list, web, and `task_report` |
+
+The main conversation cannot run commands or edit files: the Host refuses every tool outside its list, including tools that other global plugins add. A worker is an ordinary root Session in the same Workspace; it starts with the main conversation's model and permission preset, appears in the Session list, and accepts messages from a person directly.
+
+A task is in one of five states: `working`, `waiting` (the worker needs an answer or stopped without a report), `ready` (a result is available), `failed`, or `stopped`. A message to a `waiting`, `ready`, or `failed` task returns it to `working`; a `stopped` task accepts no more messages.
+
+The service accepts two settings:
+
+```yaml
+- id: superagent
+  config:
+    workerPreset: superagent-worker
+    maxQuotedChars: 4000
+```
+
+`workerPreset` names the Agent preset of new workers. It must mount `@deepseek-ai/dsh-superagent/tools` with `role: worker`, otherwise the worker has no `task_report`. `maxQuotedChars` bounds how much of a worker's reply is quoted to the main conversation.
+
+To change what the main conversation may use, copy the preset and set `allowedTools` on its `@deepseek-ai/dsh-superagent/tools` row. That plugin fails to load outside an Agent preset, where its restriction would reach every Agent.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+[`src/index.ts`](src/index.ts) owns `ctx.superagent`. It creates workers through the Session controller, stores one record per task in the `superagent` storage domain, and delivers messages with `Agent.steer`, which starts a Turn on an idle recipient. [`src/exchange.ts`](src/exchange.ts) projects from the Session log the person's messages of the current Turn and the Agent's latest reply. [`src/tools.ts`](src/tools.ts) registers the tools of one role; for the main conversation it also denies other tools in `tools/pre-execute` and hides them from the model. [`cordis.patch.yml`](cordis.patch.yml) holds both presets.
+
+- A task belongs to the Session that created it. Other Sessions cannot read, message, or stop it, and a worker cannot create tasks.
+- The person's messages of the current Turn are attached by the program, not by the model, so a worker always receives the original wording.
+- When a worker's Turn ends without a report that needs attention, the Host sends the main conversation the worker's last text and how the Turn ended. Ending a Turn because the Host shuts down sends nothing.
+- Records are stored before a new worker receives its instructions. Later state changes are saved in order in the background; a failed save is logged and the in-memory state remains.
+
+No runtime invariant companion is published: task ownership and state changes are decided in the single service that holds the records.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [Session controller](../../api/session-controller/README.md) — creation and restoration of the worker Sessions.
+- [Agent preset](../../preset/agent-preset/README.md) — how a preset composes an Agent.
+- [Agent Teams](../../team/agent-team/README.md) — a task board shared by subagents within one Session tree.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+### Main conversation
+
+#### What the model sees
+
+The main conversation sees its persona from [`cordis.patch.yml`](cordis.patch.yml) and the tools in the [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-superagent). A worker's report arrives as a user-role message; `blocked` adds `Needed to continue: <needs>`. A worker that stops without a report produces `Task "<title>" (<task id>) stopped working without calling task_report.`, one sentence on how its Turn ended, and its last text.
+
+##### Report message
+
+```markdown
+Task "<title>" (<task id>) reported ready.
+
+<summary>
+```
+
+#### Token effect
+
+The main conversation pays for its task tools, each call and result, and each report. `maxQuotedChars` bounds quoted replies; a report's `summary` has no bound besides the worker's output limit.
+
+#### KV Cache effect
+
+The preset keeps a fixed prefix and reports append to the history. A tool registered by another plugin after the main conversation starts is hidden, so it leaves the prefix unchanged.
+
+### Worker
+
+#### What the model sees
+
+A worker sees its own persona, the tools of its preset, and `task_report`. Its first message names the task, gives the instructions, quotes the person's messages of that Turn in `<person_message>` elements, and asks for a report. Attachments are named, not forwarded.
+
+#### Token effect
+
+Each worker is a separate Session with its own system prompt, tool schemas, and history.
+
+#### KV Cache effect
+
+The preset keeps a fixed prefix. Instructions append to the history.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **Shared directory** — workers of one main conversation work in the same directory and can change the same file. Worktree isolation is not connected.
+- **Approvals stay in the worker** — a worker waiting for a tool approval shows it only in its own Session; the main conversation and its task state do not change.
+- **No task view** — the client has no task list; a person asks the main conversation, or opens the worker from the Session list.
+- **Host crash** — a task whose worker was running stays `working` until that Session is opened again; then the main conversation is told that the Turn was interrupted.
+- **No concurrency limit** — each `task_create` starts a Session at once.
+- **Background jobs** — a worker that ends its Turn to wait for a job without a report is described as stopped; the task returns to `working` when the job wakes it.
+- **Custom permission settings** — settings that match no permission preset are not copied; the worker starts with the deployment default.
+- **Answers to questions** — answers given through `ask_user_question` are not quoted to workers; the main conversation passes them on in its own words.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+None.
+
+</details>

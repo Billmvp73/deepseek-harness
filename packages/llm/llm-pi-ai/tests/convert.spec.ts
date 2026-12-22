@@ -966,6 +966,7 @@ describe('mapStopReason / mapUsage', () => {
     // A Responses `response.failed` event, a Responses `error` event, and a Chat Completions SSE error.
     ['upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
     ['Error Code upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['Error Code server_error: Our servers are currently overloaded. Please try again later.', undefined, 'SERVER'],
     ['upstream SSE stream failed', undefined, 'TRANSPORT'],
     ['400 decoded body exceeds 50331648 bytes', undefined, CONTEXT_WINDOW_EXCEEDED_CODE],
   ] as const)('maps the provider failure %s', (errorMessage, rawStopReason, code) => {

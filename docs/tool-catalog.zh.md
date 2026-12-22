@@ -53,6 +53,7 @@
 | `@deepseek-ai/dsh-tool-jobs` | `job_kill`、`job_list`、`job_output` | `ctx.tools`、`ctx.jobs`、`ctx.systemPrompt` | `tool/call`、`tool/result`、`user/message via agent.inject() for background completion notices` | - | 与任务种类无关的后台任务控制器：后台 bash 命令与 PTY 发送 都通过相同的 3 个工具读取、列出和终止。加载该插件会挂接控制器，从而启用生产方的 `ctx.jobs.start()`。 |
 | `@deepseek-ai/dsh-tool-agent-team` | `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | 四个任务板工具共享 subagent 树的根 Session。在根 Session 开启 Team 模式，会在标准 subagent 委派和控制工具之外增加任务板指导。标准 subagent 控制工具提供必需身份，不受 Team 模式影响；其结果汇报要求仅在 Team 模式关闭时出现。 |
 | `@deepseek-ai/dsh-tool-todo` | `todo_write` | `ctx.tools`、`owning Agent session` | `tool/call`、`todo/write`、`tool/result` | - | todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为检查清单。`allowParallelInProgress` 是没有默认值的必填项，因此本目录明确选择 `true`，对应描述允许同时存在多个 `in_progress` 项。选择 `false` 的部署会获得同一工具，但描述会要求只能有 1 个活动任务。 |
+| `@deepseek-ai/dsh-superagent` | `task_create`, `task_list`, `task_read`, `task_report`, `task_send`, `task_stop` | `ctx.tools`, `ctx.superagent`, `an enclosing Agent preset`, `a calling Agent` | `tool/call`, `superagent task record`, `worker Session`, `message to the other Session`, `tool/result` | - | 通过“超级智能体”组合包启用。`superagent` 预设挂载五个主对话工具，并拒绝除 `ask_user_question` 之外的所有其他工具；`superagent-worker` 预设挂载 `task_report`。任务是独立的根 Session，而不是子 Agent。 |
 | `@deepseek-ai/dsh-experimental-tool-worktree` | `enter_worktree`, `exit_worktree` | `ctx.tools`, `ctx.worktrees`, `a calling Agent` | `tool/call`, `Git branch and checkout`, `workspace-root/change`, `tool/result` | - | 在 Web 和 Desktop 上通过变更请求与工作树组合包启用；其他 profile 可以选择独立组合包。`enter_worktree` 把 Session 移入名称在它所在检出的池中选中的工作树，没有同名工作树时在现有写权限下从固定的本地提交创建新分支与检出目录。`exit_worktree` 把 Session 送回它来自的检出目录；分支与检出目录保留。 |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt`、`ctx.agents` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
@@ -2921,6 +2922,155 @@ subagent_oar 工具在为外部提供方配置的别名之间选择。本目录�
 来源：[`packages/todo/tool-todo/src/index.ts`](../packages/todo/tool-todo/src/index.ts)
 
 todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为检查清单。`allowParallelInProgress` 是没有默认值的必填项，因此本目录明确选择 `true`，对应描述允许同时存在多个 `in_progress` 项。选择 `false` 的部署会获得同一工具，但描述会要求只能有 1 个活动任务。
+
+<a id="deepseek-aidsh-superagent"></a>
+
+## `@deepseek-ai/dsh-superagent`
+
+### `task_create`
+
+启动一个独立的新会话来完成一个任务，并立即返回。每件独立的工作创建一个任务；任务并行运行。本 Turn 中人的消息会原样附上。执行会话看不到本对话的其他内容，因此要写明目标、相关事实与约束，以及怎样算完成。执行会话汇报或停下时你会收到通知；不要等待或轮询。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Short name of the task in the person's language."
+    },
+    "instructions": {
+      "type": "string",
+      "description": "Self-contained instructions for the worker."
+    }
+  },
+  "required": [
+    "title",
+    "instructions"
+  ]
+}
+```
+
+来源：[`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_list`
+
+列出本对话的每个任务及其状态：working、waiting（需要你或人处理）、ready（已有结果）、failed 或 stopped。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源：[`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_read`
+
+读取一个任务及其执行会话的最新回复，用于回答汇报没有覆盖的问题。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Task ID returned by task_create or task_list."
+    }
+  },
+  "required": [
+    "task_id"
+  ]
+}
+```
+
+来源：[`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_report`
+
+告诉主对话你的任务进展。ready：已有结果。blocked：需要答复、决定或访问权限。failed：任务无法完成。这三种状态表示你的部分暂时结束，因此之后请结束 Turn。progress：只记录状态说明，不通知任何人。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "description": "Where the task stands.",
+      "enum": [
+        "progress",
+        "ready",
+        "blocked",
+        "failed"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "description": "The outcome and the evidence for it: what changed, where, and which checks you ran with their results. The reader sees nothing else of your session."
+    },
+    "needs": {
+      "type": "string",
+      "description": "For blocked: the exact question or action you need."
+    }
+  },
+  "required": [
+    "state",
+    "summary"
+  ]
+}
+```
+
+来源：[`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_send`
+
+向已有任务的执行会话发送消息，例如答复、更正或同一工作的后续要求。本 Turn 中人的消息会原样附上。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Task ID returned by task_create or task_list."
+    },
+    "message": {
+      "type": "string",
+      "description": "What the worker needs to know or do."
+    }
+  },
+  "required": [
+    "task_id",
+    "message"
+  ]
+}
+```
+
+来源：[`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_stop`
+
+停止不再需要的任务。正在运行的工作会被取消；会话与文件保留。已停止的任务不能继续。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Task ID returned by task_create or task_list."
+    }
+  },
+  "required": [
+    "task_id"
+  ]
+}
+```
+
+来源：[`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+通过“超级智能体”组合包启用。`superagent` 预设挂载五个主对话工具，并拒绝除 `ask_user_question` 之外的所有其他工具；`superagent-worker` 预设挂载 `task_report`。任务是独立的根 Session，而不是子 Agent。
 
 <a id="deepseek-aidsh-experimental-tool-worktree"></a>
 

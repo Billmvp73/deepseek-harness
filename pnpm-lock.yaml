@@ -159,6 +159,9 @@ importers:
       '@deepseek-ai/dsh-subagent-dsh-sdk':
         specifier: workspace:*
         version: link:packages/subagent/subagent-dsh-sdk
+      '@deepseek-ai/dsh-superagent':
+        specifier: workspace:*
+        version: link:packages/experimental/superagent
       '@deepseek-ai/dsh-tencent-docs':
         specifier: workspace:*
         version: link:packages/connector/tencent-docs

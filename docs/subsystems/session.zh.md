@@ -1666,6 +1666,75 @@ Register the `sideConversations` projection and `sidechat:policy` prompt section
 
 Source: [`packages/experimental/client-ui-sidechat/src/index.ts`](../../packages/experimental/client-ui-sidechat/src/index.ts)
 
+<a id="ctxsuperagent--superagent"></a>
+
+### `ctx.superagent` — `Superagent`
+
+Service behind `ctx.superagent`.
+
+```ts cordis-catalog
+/**
+ * Create a Session for one task and send it the instructions together with the person's messages of the caller's
+ * current Turn. The Session joins the caller's Workspace and starts with its model and permission preset.
+ * A failure after the Session was created leaves that Session without instructions.
+ * @param main - Agent of the main conversation.
+ * @param request - task title and instructions.
+ * @param signal - cancellation observed until the task is recorded.
+ * @returns the recorded task.
+ * @throws SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker.
+ */
+async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord>
+
+/**
+ * Send a worker a later message together with the person's messages of the caller's current Turn.
+ * @param main - Agent of the main conversation.
+ * @param taskId - one of its tasks.
+ * @param text - what to tell the worker.
+ * @param signal - cancellation observed until the message is queued.
+ * @returns the updated task.
+ * @throws SuperagentError when the task is unknown to the caller, stopped, or its Session is archived.
+ */
+async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord>
+
+/**
+ * List the tasks of one main conversation.
+ * @param main - Agent of the main conversation.
+ * @returns its tasks, oldest first.
+ */
+list(main: Agent): TaskRecord[]
+
+/**
+ * Read one task and the latest reply of its worker.
+ * @param main - Agent of the main conversation.
+ * @param taskId - one of its tasks.
+ * @returns the task, whether its worker runs, and the worker's latest reply.
+ * @throws SuperagentError when the task is unknown to the caller or its Session is archived.
+ */
+async read(main: Agent, taskId: string): Promise<TaskDetail>
+
+/**
+ * End a task and cancel its worker's running Turn. The Session and its files stay.
+ * @param main - Agent of the main conversation.
+ * @param taskId - one of its tasks.
+ * @returns the stopped task.
+ * @throws SuperagentError when the task is unknown to the caller.
+ */
+stop(main: Agent, taskId: string): TaskRecord
+
+/**
+ * Record a worker's account of its own task. Every state except `progress` is also delivered to the main conversation.
+ * @param worker - Agent whose Session works on the task.
+ * @param report - its account.
+ * @returns the updated task.
+ * @throws SuperagentError when the caller works on no task, its task is stopped, or the main conversation is archived.
+ */
+async report(worker: Agent, report: TaskReport): Promise<TaskRecord>
+```
+
+Types: [Agent](core.zh.md)
+
+Source: [`packages/experimental/superagent/src/index.ts`](../../packages/experimental/superagent/src/index.ts)
+
 <a id="api-session-events"></a>
 
 ### `api-session/*` events

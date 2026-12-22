@@ -339,6 +339,7 @@
     "@deepseek-ai/dsh-exec-host-ssh": "workspace:*",
     "@deepseek-ai/dsh-cua-macos": "workspace:*",
     "@deepseek-ai/dsh-cua-windows": "workspace:*",
+    "@deepseek-ai/dsh-superagent": "workspace:*",
     "@deepseek-ai/dsh-timeline": "workspace:*",
     "@deepseek-ai/dsh-experimental-subagent-oar": "workspace:*",
     "@deepseek-ai/dsh-experimental-tool-subagent-oar": "workspace:*",

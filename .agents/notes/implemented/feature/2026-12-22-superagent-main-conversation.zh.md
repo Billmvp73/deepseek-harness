@@ -1,0 +1,35 @@
+# Agent Note：一个主对话管理多个独立执行 Session
+
+Status: implemented
+
+[English](2026-12-22-superagent-main-conversation.md) | 中文
+
+## Problem
+
+一个人为同一个项目运行多个 Session 时，必须逐个打开它们来下达指令、阅读结果，并发现哪个已经停下。他们想要一个对话来接收所有请求，把每件事交给一个执行 Session，再把结果带回来。
+
+## Decision
+
+可选的 [superagent 组合包](../../../../packages/experimental/superagent/README.zh.md)新增主对话预设与执行预设。它由三项决定构成：
+
+- **执行者是独立的根 Session。**它有自己的权限、审批、历史与生命周期，人可以打开它并直接对话。
+- **Host 拥有任务记录与 Turn 结束时的汇报。**模型可能忘记汇报。因此由 Host 向执行 Session 引用人的原话、记录每次状态变化，并在执行 Session 的 Turn 未汇报就结束时通知主对话。
+- **主对话不能亲自做事。**Host 拒绝清单以外的所有工具。如果只靠提示词，它会在看似更快时自己运行命令，上下文随之被单个任务的输出占满。
+
+主对话是使用某个预设的普通 Session，而不是新的 Session 类型，因此不需要改动 Session 格式、循环或客户端。
+
+## Alternatives considered
+
+**子 Agent。**它们随父级工作结束，从不请求审批，也不是人之后可以继续的对话。
+
+**Agent Teams。**它的任务板协调同一 Session 树内的子 Agent。成员共享父级的生命周期与权限，而这正是本功能必须避免的。
+
+**`session_send_message` 工具。**它可以向任意 Session 投递消息，但不创建 Session、不拥有状态，也不会在接收方停下时通知。
+
+**带事件订阅的独立路由进程。**对话本身可用之后，响应仓库或聊天事件才有价值。它会先引入凭据、投递保证与第二个进程。
+
+## Consequences
+
+每个任务都要承担一个完整 Session 的提示与历史开销。在接入工作树隔离之前，执行 Session 共用一个目录。审批仍只出现在执行 Session 中。[包 README](../../../../packages/experimental/superagent/README.zh.md#known-limitations-and-deferred-work) 列出其余限制。
+
+包测试通过 Loader 与生产 Agent 循环运行随包发布的预设。它们检查：一条包含两个请求的消息会创建两个 Session 且两个结果都返回；未汇报的结束会送达主对话；主对话的 shell 调用会被拒绝。

@@ -154,6 +154,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Resumes the Sessions the previous Host process interrupted and serves the recovery card view and decisions.',
   },
   {
+    key: 'superagent',
+    pkg: 'superagent',
+    title: 'Main conversation tasks',
+    mode: 'service',
+    note: 'Creates one independent Session per delegated task, records its state, and delivers instructions and reports between the two Sessions.',
+  },
+  {
     key: 'headlessStartup',
     pkg: 'headless',
     title: 'Headless invocation options',

@@ -35,6 +35,7 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as ToolSessionControl from '@deepseek-ai/dsh-tool-session-control'
+import * as SuperagentTools from '@deepseek-ai/dsh-superagent/tools'
 import * as ToolWorktree from '@deepseek-ai/dsh-experimental-tool-worktree'
 import { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
@@ -166,7 +167,7 @@ function registerCatalogSubagentProvider(ctx: Context, name: string): void {
 }
 
 /** Minted child-scope keys for packages whose tools are never global. */
-const catalogChildScopes = new WeakMap<Context, Agent>()
+const catalogChildScopes = new WeakMap<Context, object>()
 
 /**
  * Tool package plus its hand-maintained boot recipe. The caller mounts the
@@ -194,7 +195,7 @@ export interface ToolPackage {
    * carries `systemPrompt` + `tools`. */
   mount: (ctx: Context) => Promise<void>
   /** Agent-like scope key whose tool view is catalogued instead of the global view. */
-  scope?: (ctx: Context) => Agent
+  scope?: (ctx: Context) => object
   /** Select a PTC root, whose program entry the catalog lists, when harvesting the PTC package. */
   root?: 'ptc'
   /**
@@ -731,7 +732,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolTeam)
       catalogChildScopes.set(ctx, agent)
     },
-    scope: ctx => catalogChildScopes.get(ctx) as Agent,
+    scope: ctx => catalogChildScopes.get(ctx) as object,
     note:
       'Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode; their result report instruction appears only while Team mode is off.',
   },
@@ -746,6 +747,24 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task.',
+  },
+  {
+    pkg: '@deepseek-ai/dsh-superagent',
+    dir: 'superagent',
+    source: 'packages/experimental/superagent/src/tools.ts',
+    requires: ['ctx.tools', 'ctx.superagent', 'an enclosing Agent preset', 'a calling Agent'],
+    writes: ['tool/call', 'superagent task record', 'worker Session', 'message to the other Session', 'tool/result'],
+    async mount(ctx) {
+      ctx.provide('superagent', {})
+      const scope = {}
+      const scoped = createScope(ctx, scope).ctx
+      // One scope holds both roles for the catalog; a preset mounts exactly one, and `main` hides `task_report`.
+      await scoped.plugin(SuperagentTools, { role: 'main', allowedTools: ['task_report'] })
+      await scoped.plugin(SuperagentTools, { role: 'worker', allowedTools: [] })
+      catalogChildScopes.set(ctx, scope)
+    },
+    scope: ctx => catalogChildScopes.get(ctx) as object,
+    note: 'Enabled through the Super agent bundle. The `superagent` preset mounts the five main conversation tools and refuses every other tool except `ask_user_question`; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent.',
   },
   {
     pkg: '@deepseek-ai/dsh-experimental-tool-worktree',

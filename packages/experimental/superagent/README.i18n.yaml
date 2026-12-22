@@ -1,0 +1,61 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/superagent/README.md
+/:
+  en: 6dc60ea882499d5f
+  zh: 6925ac7d790ecaa2
+/deepseek-ai-dsh-superagent:
+  en: 80d6f04797d9a9f7
+  zh: 4dd921fd22e5139a
+/deepseek-ai-dsh-superagent/summary:
+  en: e256cae35305a775
+  zh: 37c1df50de2d81d8
+/deepseek-ai-dsh-superagent/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 2f8a621b991260a1
+/deepseek-ai-dsh-superagent/use-this-package:
+  en: f7e9a0975ad7fc16
+  zh: 7f9635540d0c801e
+/deepseek-ai-dsh-superagent/understand-the-implementation:
+  en: a679b7ab2407357d
+  zh: 60e6c18e0504ca9c
+/deepseek-ai-dsh-superagent/further-exploration:
+  en: 787971f28bb255f1
+  zh: 5d41cb19ff0c8747
+/deepseek-ai-dsh-superagent/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-superagent/model-experience/main-conversation:
+  en: dbfebce412391407
+  zh: 4418c7d35671cd2f
+/deepseek-ai-dsh-superagent/model-experience/main-conversation/what-the-model-sees:
+  en: 5ef76291f4a4e43e
+  zh: a0b3880c6986ce2b
+/deepseek-ai-dsh-superagent/model-experience/main-conversation/what-the-model-sees/report-message:
+  en: 3aca0bcd8de60f64
+  zh: 1b1ceb8b60342ac3
+/deepseek-ai-dsh-superagent/model-experience/main-conversation/token-effect:
+  en: 07e6577462c7e281
+  zh: a972a4d58dc07da8
+/deepseek-ai-dsh-superagent/model-experience/main-conversation/kv-cache-effect:
+  en: d00d15e6f8699660
+  zh: 4f392f5ac95838cf
+/deepseek-ai-dsh-superagent/model-experience/worker:
+  en: 2760a06991278677
+  zh: bebc006e2f071336
+/deepseek-ai-dsh-superagent/model-experience/worker/what-the-model-sees:
+  en: 13322776f596d0c5
+  zh: caf4fbbf5cf13f4d
+/deepseek-ai-dsh-superagent/model-experience/worker/token-effect:
+  en: cec6ac809b679993
+  zh: bbdca933132f698d
+/deepseek-ai-dsh-superagent/model-experience/worker/kv-cache-effect:
+  en: a311c7442dc30612
+  zh: 1c92ecfe23e1e841
+/deepseek-ai-dsh-superagent/known-limitations-and-deferred-work:
+  en: 8acac04d3a881906
+  zh: 20cb6cf61d5f4885
+/deepseek-ai-dsh-superagent/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

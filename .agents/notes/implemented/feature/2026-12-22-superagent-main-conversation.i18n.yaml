@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-22-superagent-main-conversation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-22-superagent-main-conversation.md
+/agent-note-one-main-conversation-over-independent-worker-sessions:
+  en: 34d36ceb79d21bc7
+  zh: 8c89217ee71acd5b
+/agent-note-one-main-conversation-over-independent-worker-sessions/problem:
+  en: f58ad1e9bdd8d6aa
+  zh: ee19d7d2cbe136ac
+/agent-note-one-main-conversation-over-independent-worker-sessions/decision:
+  en: c919030d64490232
+  zh: cd0d1a48bffba554
+/agent-note-one-main-conversation-over-independent-worker-sessions/alternatives-considered:
+  en: b83dc30d4feaf09b
+  zh: 8192fa5dd5ef51f5
+/agent-note-one-main-conversation-over-independent-worker-sessions/consequences:
+  en: 5a4b125d8ce2b865
+  zh: 422d257019742bde

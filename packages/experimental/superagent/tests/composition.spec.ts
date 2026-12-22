@@ -47,9 +47,11 @@ describe('superagent bundle', () => {
   })
 
   it('tells the main conversation about a worker that ends its turn without a report', async () => {
-    const run = await boot(request => (request.main
-      ? request.texts.some(text => text.startsWith('{"task_id"')) ? { text: 'Started.' } : { tool: 'task_create', args: { title: 'Fix login', instructions: 'Fix it.' } }
-      : { text: 'I changed the login handler.' }))
+    const run = await boot((request) => {
+      if (!request.main) return { text: 'I changed the login handler.' }
+      if (request.texts.some(text => text.startsWith('{"task_id"'))) return { text: 'Started.' }
+      return { tool: 'task_create', args: { title: 'Fix login', instructions: 'Fix it.' } }
+    })
     say(run.main, 'Fix the login bug.')
     await eventually(() => { expect(deliveries(run.main).map(delivery => delivery.event)).toEqual(['unreported-end']) })
     expect(deliveries(run.main)[0]!.text).toContain('stopped working without calling task_report. Its turn ended normally')

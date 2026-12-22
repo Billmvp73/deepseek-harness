@@ -5550,6 +5550,54 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'superagent',
+    summary: 'Service behind `ctx.superagent`.',
+    description: 'Service behind `ctx.superagent`.',
+    methods: [
+      {
+        signature: 'async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord>',
+        description: 'Create a Session for one task and send it the instructions together with the person\'s messages of the caller\'s current Turn. The Session joins the caller\'s Workspace and starts with its model and permission preset. A failure after the Session was created leaves that Session without instructions.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'request', description: 'task title and instructions.' }, { name: 'signal', description: 'cancellation observed until the task is recorded.' }],
+        returns: 'the recorded task.',
+        throws: ['SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker.'],
+      },
+      {
+        signature: 'async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord>',
+        description: 'Send a worker a later message together with the person\'s messages of the caller\'s current Turn.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'one of its tasks.' }, { name: 'text', description: 'what to tell the worker.' }, { name: 'signal', description: 'cancellation observed until the message is queued.' }],
+        returns: 'the updated task.',
+        throws: ['SuperagentError when the task is unknown to the caller, stopped, or its Session is archived.'],
+      },
+      {
+        signature: 'list(main: Agent): TaskRecord[]',
+        description: 'List the tasks of one main conversation.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }],
+        returns: 'its tasks, oldest first.',
+      },
+      {
+        signature: 'async read(main: Agent, taskId: string): Promise<TaskDetail>',
+        description: 'Read one task and the latest reply of its worker.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'one of its tasks.' }],
+        returns: 'the task, whether its worker runs, and the worker\'s latest reply.',
+        throws: ['SuperagentError when the task is unknown to the caller or its Session is archived.'],
+      },
+      {
+        signature: 'stop(main: Agent, taskId: string): TaskRecord',
+        description: 'End a task and cancel its worker\'s running Turn. The Session and its files stay.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'one of its tasks.' }],
+        returns: 'the stopped task.',
+        throws: ['SuperagentError when the task is unknown to the caller.'],
+      },
+      {
+        signature: 'async report(worker: Agent, report: TaskReport): Promise<TaskRecord>',
+        description: 'Record a worker\'s account of its own task. Every state except `progress` is also delivered to the main conversation.',
+        parameters: [{ name: 'worker', description: 'Agent whose Session works on the task.' }, { name: 'report', description: 'its account.' }],
+        returns: 'the updated task.',
+        throws: ['SuperagentError when the caller works on no task, its task is stopped, or the main conversation is archived.'],
+      },
+    ],
+  },
+  {
     key: 'systemPrompt',
     summary: 'Registry service for the prompt inputs assembled before each model step.',
     description: 'Registry service for the prompt inputs assembled before each model step.',
@@ -13419,6 +13467,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TableValueOf',
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
+  },
+  {
+    name: 'TaskDetail',
+    declaration: 'export interface TaskDetail {\n    readonly task: TaskRecord;\n    readonly running: boolean;\n    readonly latestReply?: string;\n}',
+  },
+  {
+    name: 'TaskId',
+    declaration: 'export type TaskId = Branded<\'SuperagentTaskId\'>;',
+  },
+  {
+    name: 'TaskRecord',
+    declaration: 'export interface TaskRecord {\n    readonly id: TaskId;\n    readonly mainSessionId: SessionId;\n    readonly sessionId: SessionId;\n    readonly title: string;\n    readonly state: TaskState;\n    readonly summary?: string;\n    readonly needs?: string;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'TaskReport',
+    declaration: 'export interface TaskReport {\n    readonly state: TaskReportState;\n    readonly summary: string;\n    readonly needs?: string;\n}',
+  },
+  {
+    name: 'TaskReportState',
+    declaration: 'export type TaskReportState = \'progress\' | \'ready\' | \'blocked\' | \'failed\';',
+  },
+  {
+    name: 'TaskRequest',
+    declaration: 'export interface TaskRequest {\n    readonly title: string;\n    readonly instructions: string;\n}',
+  },
+  {
+    name: 'TaskState',
+    declaration: 'export type TaskState = \'working\' | \'waiting\' | \'ready\' | \'failed\' | \'stopped\';',
   },
   {
     name: 'TeamTaskAction',

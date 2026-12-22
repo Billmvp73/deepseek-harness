@@ -49,6 +49,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-jobs` | `job_kill`, `job_list`, `job_output` | `ctx.tools`, `ctx.jobs`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `user/message via agent.inject() for background completion notices` | - | The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`. |
 | `@deepseek-ai/dsh-tool-agent-team` | `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode; their result report instruction appears only while Team mode is off. |
 | `@deepseek-ai/dsh-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
+| `@deepseek-ai/dsh-superagent` | `task_create`, `task_list`, `task_read`, `task_report`, `task_send`, `task_stop` | `ctx.tools`, `ctx.superagent`, `an enclosing Agent preset`, `a calling Agent` | `tool/call`, `superagent task record`, `worker Session`, `message to the other Session`, `tool/result` | - | Enabled through the Super agent bundle. The `superagent` preset mounts the five main conversation tools and refuses every other tool except `ask_user_question`; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent. |
 | `@deepseek-ai/dsh-experimental-tool-worktree` | `enter_worktree`, `exit_worktree` | `ctx.tools`, `ctx.worktrees`, `a calling Agent` | `tool/call`, `Git branch and checkout`, `workspace-root/change`, `tool/result` | - | Enabled through the Change requests & worktrees bundle on Web and Desktop; other profiles can select the standalone bundle. `enter_worktree` moves the Session into the worktree a name selects in the pool of the checkout it works in, creating a new branch and checkout from a pinned local commit under existing write permissions when none has that name. `exit_worktree` returns the Session to the checkout it came from; the branch and checkout remain. |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
@@ -2915,6 +2916,155 @@ Record and update a task list to plan multi-step work and show progress; skip it
 Source: [`packages/todo/tool-todo/src/index.ts`](../packages/todo/tool-todo/src/index.ts)
 
 todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task.
+
+<a id="deepseek-aidsh-superagent"></a>
+
+## `@deepseek-ai/dsh-superagent`
+
+### `task_create`
+
+Start a new independent session that works on one task, and return at once. Create one task per separate piece of work; tasks run in parallel. The person's messages of this turn are attached unchanged. The worker sees nothing else of this conversation, so state the goal, the relevant facts and constraints, and what counts as done. You are told when the worker reports or stops; do not wait or poll.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Short name of the task in the person's language."
+    },
+    "instructions": {
+      "type": "string",
+      "description": "Self-contained instructions for the worker."
+    }
+  },
+  "required": [
+    "title",
+    "instructions"
+  ]
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_list`
+
+List every task of this conversation with its state: working, waiting (needs you or the person), ready (has a result), failed, or stopped.
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_read`
+
+Read one task with the worker's latest reply, for a question its report does not answer.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Task ID returned by task_create or task_list."
+    }
+  },
+  "required": [
+    "task_id"
+  ]
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_report`
+
+Tell the main conversation where your task stands. ready: you have a result. blocked: you need an answer, a decision, or access. failed: the task cannot be done. These three end your part for now, so end your turn after them. progress: only records a status note and notifies no one.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "description": "Where the task stands.",
+      "enum": [
+        "progress",
+        "ready",
+        "blocked",
+        "failed"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "description": "The outcome and the evidence for it: what changed, where, and which checks you ran with their results. The reader sees nothing else of your session."
+    },
+    "needs": {
+      "type": "string",
+      "description": "For blocked: the exact question or action you need."
+    }
+  },
+  "required": [
+    "state",
+    "summary"
+  ]
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_send`
+
+Send a message to the worker of an existing task, such as an answer, a correction, or a follow-up on the same work. The person's messages of this turn are attached unchanged.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Task ID returned by task_create or task_list."
+    },
+    "message": {
+      "type": "string",
+      "description": "What the worker needs to know or do."
+    }
+  },
+  "required": [
+    "task_id",
+    "message"
+  ]
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `task_stop`
+
+Stop a task that is no longer wanted. Its running work is cancelled; its session and files remain. A stopped task cannot be continued.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Task ID returned by task_create or task_list."
+    }
+  },
+  "required": [
+    "task_id"
+  ]
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+Enabled through the Super agent bundle. The `superagent` preset mounts the five main conversation tools and refuses every other tool except `ask_user_question`; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent.
 
 <a id="deepseek-aidsh-experimental-tool-worktree"></a>
 

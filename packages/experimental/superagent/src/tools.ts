@@ -216,7 +216,7 @@ function restrictTools(ctx: Context, allowed: ReadonlySet<string>): void {
  * @throws Error when mounted outside a preset, where the restriction would reach every Agent.
  */
 export function apply(ctx: Context, config: Config): void {
-  if (scopeOf(ctx) === undefined) throw new Error('tool-superagent must be mounted inside an agent preset')
+  if (scopeOf(ctx) === undefined) throw /* plain-error: plugin load-time placement check fails loud without a machine code. */ new Error('tool-superagent must be mounted inside an agent preset')
   if (config.role === 'worker') {
     registerWorkerTool(ctx)
     return

@@ -16,7 +16,7 @@ import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
-import type {} from '@deepseek-ai/dsh-workspace'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { superagentDomain } from './domain.ts'
 import { SuperagentError } from './error.ts'
 import { exchangeProjection, type ExchangeState } from './exchange.ts'
@@ -249,11 +249,17 @@ export default class Superagent extends Service {
     throw new SuperagentError(`this conversation has no task "${taskId}"`, 'SUPERAGENT_TASK_NOT_FOUND')
   }
 
+  /** The caller's Workspace, or its directory when it belongs to none. */
+  private locationOf(main: Agent): { workspaceId?: WorkspaceId; cwd?: string } {
+    const workspace = this.owner.workspaceRegistry.list().find(candidate => candidate.sessionIds.includes(main.id))
+    if (workspace !== undefined) return { workspaceId: workspace.id }
+    const { cwd } = main.session.header
+    return cwd === undefined ? {} : { cwd }
+  }
+
   private async createWorker(main: Agent, title: string, signal: AbortSignal): Promise<Agent> {
     const ctx = this.owner
-    const workspace = ctx.workspaceRegistry.list().find(candidate => candidate.sessionIds.includes(main.id))
-    const cwd = main.session.header.cwd
-    const location = workspace === undefined ? { ...(cwd === undefined ? {} : { cwd }) } : { workspaceId: workspace.id }
+    const location = this.locationOf(main)
     signal.throwIfAborted()
     // The worker outlives the calling Turn, so nothing it starts belongs to the caller.
     const { sessionId } = await ctx.agents.withoutInitiator(() => ctx.sessionController.create({

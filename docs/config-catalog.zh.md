@@ -5247,6 +5247,25 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-spawn-in-process -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-superagent -->
+<a id="deepseek-aidsh-superagent"></a>
+
+## `@deepseek-ai/dsh-superagent`
+
+- `inject`: `agents` · `sessionController` · `sessionProjections` · `storageDomain` · `workspaceRegistry`
+- `source`: [`packages/experimental/superagent/src/index.ts`](../packages/experimental/superagent/src/index.ts)
+
+```ts config-catalog
+/** Worker composition and text bounds. */
+export interface Config {
+  /** Agent preset of every worker Session. */
+  workerPreset: string
+  /** Most characters of a worker's reply quoted to the main conversation. */
+  maxQuotedChars: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-superagent -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-system-prompt -->
 <a id="deepseek-aidsh-system-prompt"></a>
 

@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 180f5118b1bb9fdb
-  zh: 92dcd753a8b8adfd
+  en: 7150daaed08754bc
+  zh: 8a69cb2739063b31
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -354,8 +354,29 @@
   en: dea62d26fb18ff68
   zh: dea62d26fb18ff68
 /tool-schema-catalog/deepseek-ai-dsh-tool-todo/todo-write:
-  en: 5cc19600afcd3e98
-  zh: 3740c4a584cde8a5
+  en: adcb9378c2ac8b57
+  zh: acc2afca96acaae7
+/tool-schema-catalog/deepseek-ai-dsh-superagent:
+  en: 1b92a488479468ef
+  zh: 1b92a488479468ef
+/tool-schema-catalog/deepseek-ai-dsh-superagent/task-create:
+  en: 58496ae51817f700
+  zh: 117878bfc15d456b
+/tool-schema-catalog/deepseek-ai-dsh-superagent/task-list:
+  en: d5e5f0adcfdb09a8
+  zh: a1a460b664614a05
+/tool-schema-catalog/deepseek-ai-dsh-superagent/task-read:
+  en: af44ad0d66b6b802
+  zh: f85620eee863f0e7
+/tool-schema-catalog/deepseek-ai-dsh-superagent/task-report:
+  en: c075faeddfa0bcba
+  zh: f5e3122bde4e3c1c
+/tool-schema-catalog/deepseek-ai-dsh-superagent/task-send:
+  en: 65ca873c51ccf57f
+  zh: 38a66804c4c1f44c
+/tool-schema-catalog/deepseek-ai-dsh-superagent/task-stop:
+  en: b6c25bd3b0aff7b3
+  zh: fc57d8d5d319932f
 /tool-schema-catalog/deepseek-ai-dsh-experimental-tool-worktree:
   en: d5f5679abe86e316
   zh: d5f5679abe86e316
