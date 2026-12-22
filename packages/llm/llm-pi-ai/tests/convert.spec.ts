@@ -1102,6 +1102,15 @@ describe('mapStopReason / mapUsage', () => {
   })
 
   it.each([
+    'Provider finish_reason: network_error',
+    'Provider finish_reason: connection_error',
+    'Provider finish_reason: socket_error',
+    'Provider finish_reason: stream_read_error',
+    'stream read error',
+    'stream-read-error',
+    'Provider finish_reason: connection_reset',
+    'Unterminated string in JSON at position 32 (line 1 column 33)',
+    "The model provider's stream was interrupted. Please retry.",
     'other side closed',
     'HTTP2 request did not get a response',
     'WebSocket closed unexpectedly',

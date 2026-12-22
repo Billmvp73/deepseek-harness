@@ -55,11 +55,18 @@ function transportCode(message: string): Extract<BuiltinLlmFailureCode, 'TIMEOUT
   // finish_reason`). The connection dropped mid-response, so this is a transport
   // truncation, not a model-level error.
   if (/stream ended (?:before|without)\b/i.test(message)) return 'TRANSPORT'
-  if (/\b(?:network|connection|socket|fetch)\b|\bECONN[A-Z]+\b/i.test(message)
+  // Gateways also report a dropped upstream through their own terminal
+  // finish_reason (`network_error`, `connection_error`, `socket_error`,
+  // `connection_reset`) or a normalized read failure (`stream_read_error`).
+  if (/\b(?:network|connection|socket|fetch)(?:_error)?\b|\bECONN[A-Z]+\b/i.test(message)
+    || /\bstream[_\s-]+read[_\s-]+error\b|\bconnection[_\s-]?reset\b/i.test(message)
     || /\b(?:other side closed|HTTP2 request did not get a response|WebSocket closed unexpectedly)\b/i.test(message)
     // undici renders a mid-stream socket drop as `terminated`; Node's stream
     // layer says `Premature close`.
-    || /\bterminated\b|premature close/i.test(message)) {
+    || /\bterminated\b|premature close/i.test(message)
+    // A frame cut inside its JSON surfaces the SDK parser's SyntaxError, and
+    // some gateways replace the cause with a generic interruption notice.
+    || /\bunterminated string in json\b|stream was interrupted/i.test(message)) {
     return 'TRANSPORT'
   }
   return undefined
@@ -86,6 +93,8 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return 'INVALID_REQUEST'
   if (/\b400\b/.test(statusSource) || /invalid.?request/i.test(message)) return 'INVALID_REQUEST'
   if (/\b5\d\d\b/.test(statusSource)) return 'SERVER'
+  // Third-party overload text arrives as `server_error:` without a 5xx number.
+  if (status === undefined && /\bserver[_\s-]?errors?\b/i.test(message)) return 'SERVER'
   // pi-ai renders this gateway wording with or without its error code, depending on the stream event that carried it.
   if (status === undefined && /upstream.?sse.?stream.?failed/i.test(message)) return 'TRANSPORT'
   // Gemini ends a generation with this stop for a transient failure on its side, which pi-ai
