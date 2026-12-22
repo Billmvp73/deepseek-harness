@@ -18,6 +18,8 @@ env:
 jobs:
   policy:
     name: Issue policy
+    # Forks own neither the GitHub App nor the Project this job uses.
+    if: ${{ github.repository == 'deepseek-harness/deepseek-harness' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out trusted policy
