@@ -1,0 +1,330 @@
+/**
+ * Task records and message delivery between one main conversation and the independent Sessions that work for it.
+ * The Host owns every record and tells the main conversation when a worker's Turn ends without a report.
+ * @module @deepseek-ai/dsh-superagent
+ */
+
+import { randomUUID } from 'node:crypto'
+import { Service, type Context } from '@deepseek-ai/cordis'
+import Schema from '@deepseek-ai/schemastery'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-api-session-controller'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-permission-presets'
+import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import type {} from '@deepseek-ai/dsh-session-title'
+import type { Domain } from '@deepseek-ai/dsh-storage-domain'
+import type {} from '@deepseek-ai/dsh-workspace'
+import { superagentDomain } from './domain.ts'
+import { SuperagentError } from './error.ts'
+import { exchangeProjection, type ExchangeState } from './exchange.ts'
+import { boundTail, dispatchText, followUpText, reportText, unreportedOutcome, unreportedText } from './messages.ts'
+import type { TaskDetail, TaskId, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState } from './types.ts'
+
+export { SuperagentError, type SuperagentErrorCode } from './error.ts'
+export type { TaskDetail, TaskId, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState } from './types.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Tasks that main conversations delegate to independent Sessions. */
+    superagent: Superagent
+  }
+}
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    /** A message between a main conversation and one of its tasks. */
+    superagent: {
+      readonly kind: 'superagent'
+      readonly taskId: string
+      /** `assigned` and `message` go to the worker; `report` and `unreported-end` go to the main conversation. */
+      readonly event: 'assigned' | 'message' | 'report' | 'unreported-end'
+      readonly form: 'notice'
+      readonly summary: string
+    }
+  }
+}
+
+/** Worker composition and text bounds. */
+export interface Config {
+  /** Agent preset of every worker Session. */
+  workerPreset: string
+  /** Most characters of a worker's reply quoted to the main conversation. */
+  maxQuotedChars: number
+}
+
+type MessageEvent = 'assigned' | 'message' | 'report' | 'unreported-end'
+
+const REPORTED_STATES: Readonly<Record<TaskReportState, TaskState>> = {
+  progress: 'working',
+  ready: 'ready',
+  blocked: 'waiting',
+  failed: 'failed',
+}
+
+/** Service behind `ctx.superagent`. */
+export default class Superagent extends Service {
+  static inject = ['agents', 'sessionController', 'sessionProjections', 'storageDomain', 'workspaceRegistry']
+  static Config: Schema<Config> = Schema.object({
+    workerPreset: Schema.string().default('superagent-worker')
+      .description('Agent preset of every worker Session.'),
+    maxQuotedChars: Schema.natural().min(1).default(4000)
+      .description('Most characters of a worker\'s reply quoted to the main conversation.'),
+  })
+
+  private readonly owner: Context
+  private readonly tasks = new Map<TaskId, TaskRecord>()
+  private readonly byWorker = new Map<SessionId, TaskId>()
+  /** Workers whose current Turn already sent a report that needs attention. */
+  private readonly reported = new Set<SessionId>()
+  private readonly deliveries = new Set<Promise<void>>()
+  private writes: Promise<void> = Promise.resolve()
+  private stopping = false
+  private domain!: Domain<typeof superagentDomain>
+  private exchange!: ProjectionHandle<ExchangeState>
+
+  /**
+   * @param ctx - Host services owning Agents, Sessions, Workspaces, and storage.
+   * @param config - validated configuration.
+   */
+  constructor(ctx: Context, private readonly config: Config) {
+    super(ctx, 'superagent')
+    this.owner = ctx
+  }
+
+  protected async [Service.init](): Promise<void> {
+    const ctx = this.owner
+    this.exchange = await ctx.sessionProjections.register(exchangeProjection)
+    const domain = await ctx.storageDomain.open(superagentDomain)
+    this.domain = domain
+    ctx.effect(() => async () => {
+      this.stopping = true
+      await Promise.allSettled(this.deliveries)
+      await this.writes
+      await domain.close()
+    }, 'superagent: storage')
+    for (const [id, task] of domain.table('tasks').entries()) {
+      this.tasks.set(id, task)
+      this.byWorker.set(task.sessionId, id)
+    }
+    ctx.on('session/event', (session, event) => { this.observe(session, event) })
+  }
+
+  /**
+   * Create a Session for one task and send it the instructions together with the person's messages of the caller's
+   * current Turn. The Session joins the caller's Workspace and starts with its model and permission preset.
+   * A failure after the Session was created leaves that Session without instructions.
+   * @param main - Agent of the main conversation.
+   * @param request - task title and instructions.
+   * @param signal - cancellation observed until the task is recorded.
+   * @returns the recorded task.
+   * @throws SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker.
+   */
+  async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord> {
+    if (this.byWorker.has(main.id)) {
+      throw new SuperagentError('a worker cannot create tasks; report to the main conversation instead', 'SUPERAGENT_NESTED_TASK')
+    }
+    const quoted = this.exchange.stateOf(main.session).personMessages
+    const worker = await this.createWorker(main, request.title, signal)
+    const now = Date.now()
+    const task: TaskRecord = {
+      id: brandString<TaskId>(`task-${randomUUID().slice(0, 8)}`),
+      mainSessionId: main.id,
+      sessionId: worker.id,
+      title: request.title,
+      state: 'working',
+      createdAt: now,
+      updatedAt: now,
+    }
+    await this.domain.table('tasks').put(task.id, task)
+    this.tasks.set(task.id, task)
+    this.byWorker.set(worker.id, task.id)
+    this.post(worker, task, 'assigned', dispatchText(request.title, request.instructions, quoted))
+    return task
+  }
+
+  /**
+   * Send a worker a later message together with the person's messages of the caller's current Turn.
+   * @param main - Agent of the main conversation.
+   * @param taskId - one of its tasks.
+   * @param text - what to tell the worker.
+   * @param signal - cancellation observed until the message is queued.
+   * @returns the updated task.
+   * @throws SuperagentError when the task is unknown to the caller, stopped, or its Session is archived.
+   */
+  async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord> {
+    const active = (): TaskRecord => {
+      const task = this.owned(main, taskId)
+      if (task.state !== 'stopped') return task
+      throw new SuperagentError(`task "${taskId}" is stopped; create a new task`, 'SUPERAGENT_TASK_STOPPED')
+    }
+    const quoted = this.exchange.stateOf(main.session).personMessages
+    const worker = await this.resolve(active().sessionId)
+    signal.throwIfAborted()
+    // Restoring the Session takes time in which the task can be stopped.
+    const updated = this.update(active(), { state: 'working' })
+    this.post(worker, updated, 'message', followUpText(text, quoted))
+    return updated
+  }
+
+  /**
+   * List the tasks of one main conversation.
+   * @param main - Agent of the main conversation.
+   * @returns its tasks, oldest first.
+   */
+  list(main: Agent): TaskRecord[] {
+    return [...this.tasks.values()].filter(task => task.mainSessionId === main.id).sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  /**
+   * Read one task and the latest reply of its worker.
+   * @param main - Agent of the main conversation.
+   * @param taskId - one of its tasks.
+   * @returns the task, whether its worker runs, and the worker's latest reply.
+   * @throws SuperagentError when the task is unknown to the caller or its Session is archived.
+   */
+  async read(main: Agent, taskId: string): Promise<TaskDetail> {
+    const task = this.owned(main, taskId)
+    const worker = await this.resolve(task.sessionId)
+    const { latestReply } = this.exchange.stateOf(worker.session)
+    return {
+      task,
+      running: worker.status === 'running',
+      ...(latestReply === null ? {} : { latestReply: boundTail(latestReply, this.config.maxQuotedChars) }),
+    }
+  }
+
+  /**
+   * End a task and cancel its worker's running Turn. The Session and its files stay.
+   * @param main - Agent of the main conversation.
+   * @param taskId - one of its tasks.
+   * @returns the stopped task.
+   * @throws SuperagentError when the task is unknown to the caller.
+   */
+  stop(main: Agent, taskId: string): TaskRecord {
+    const task = this.owned(main, taskId)
+    // Recorded first, so the cancelled Turn's end sends no automatic report.
+    const stopped = this.update(task, { state: 'stopped' })
+    this.owner.agents.get(task.sessionId)?.cancel({ kind: 'user' })
+    return stopped
+  }
+
+  /**
+   * Record a worker's account of its own task. Every state except `progress` is also delivered to the main conversation.
+   * @param worker - Agent whose Session works on the task.
+   * @param report - its account.
+   * @returns the updated task.
+   * @throws SuperagentError when the caller works on no task, its task is stopped, or the main conversation is archived.
+   */
+  async report(worker: Agent, report: TaskReport): Promise<TaskRecord> {
+    const active = (): TaskRecord => {
+      const task = this.taskOf(worker.id)
+      if (task === undefined) throw new SuperagentError('this session works on no task', 'SUPERAGENT_NOT_A_WORKER')
+      if (task.state !== 'stopped') return task
+      throw new SuperagentError('the main conversation stopped this task; end your turn', 'SUPERAGENT_TASK_STOPPED')
+    }
+    const task = active()
+    if (report.state === 'progress') return this.update(task, { state: 'working', summary: report.summary })
+    const main = await this.resolve(task.mainSessionId)
+    const updated = this.update(active(), {
+      state: REPORTED_STATES[report.state],
+      summary: report.summary,
+      ...(report.needs === undefined ? {} : { needs: report.needs }),
+    })
+    this.reported.add(worker.id)
+    this.post(main, updated, 'report', reportText(updated, report))
+    return updated
+  }
+
+  private taskOf(worker: SessionId): TaskRecord | undefined {
+    const taskId = this.byWorker.get(worker)
+    return taskId === undefined ? undefined : this.tasks.get(taskId)
+  }
+
+  private owned(main: Agent, taskId: string): TaskRecord {
+    const task = this.tasks.get(brandString<TaskId>(taskId))
+    if (task?.mainSessionId === main.id) return task
+    throw new SuperagentError(`this conversation has no task "${taskId}"`, 'SUPERAGENT_TASK_NOT_FOUND')
+  }
+
+  private async createWorker(main: Agent, title: string, signal: AbortSignal): Promise<Agent> {
+    const ctx = this.owner
+    const workspace = ctx.workspaceRegistry.list().find(candidate => candidate.sessionIds.includes(main.id))
+    const cwd = main.session.header.cwd
+    const location = workspace === undefined ? { ...(cwd === undefined ? {} : { cwd }) } : { workspaceId: workspace.id }
+    signal.throwIfAborted()
+    // The worker outlives the calling Turn, so nothing it starts belongs to the caller.
+    const { sessionId } = await ctx.agents.withoutInitiator(() => ctx.sessionController.create({
+      ...location, agentPreset: this.config.workerPreset,
+    }))
+    const worker = await this.resolve(sessionId)
+    const model = main.model.current()
+    if (model !== undefined) worker.model.select(model)
+    const permissions = ctx.get('permissionPresets')
+    const permission = permissions?.current(main.session)
+    // Settings outside every preset have no name to copy; such a worker starts with the deployment default.
+    if (permission !== undefined && permissions?.names.includes(permission) === true) permissions.set(worker.session, permission)
+    ctx.get('sessionTitle')?.rename(worker.session, title)
+    signal.throwIfAborted()
+    return worker
+  }
+
+  /** Restore the Agent of a Session that may receive messages. */
+  private async resolve(sessionId: SessionId): Promise<Agent> {
+    const ctx = this.owner
+    const found = await ctx.agents.withoutInitiator(() => ctx.sessionController.resolveAgent(sessionId))
+    if ('error' in found) throw found.error
+    if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
+      throw new SuperagentError(`session "${sessionId}" is archived; unarchive it first`, 'SUPERAGENT_SESSION_ARCHIVED')
+    }
+    return found.agent
+  }
+
+  /** Queue one message for the recipient's nearest step; an idle recipient starts a Turn. */
+  private post(recipient: Agent, task: TaskRecord, event: MessageEvent, text: string): void {
+    this.owner.agents.withoutInitiator(() => {
+      recipient.steer(createUserMessage({
+        content: [{ type: 'text', text }],
+        source: { kind: 'superagent', taskId: task.id, event, form: 'notice', summary: boundContextSummary(`${task.title}: ${task.state}`) },
+      }))
+    })
+  }
+
+  /** Replace a task's state and account; an update without `needs` clears it. */
+  private update(current: TaskRecord, change: Pick<TaskRecord, 'state'> & Partial<Pick<TaskRecord, 'summary' | 'needs'>>): TaskRecord {
+    const { needs: _needs, ...kept } = current
+    const { id } = current
+    const task: TaskRecord = { ...kept, ...change, updatedAt: Date.now() }
+    this.tasks.set(id, task)
+    this.writes = this.writes.then(() => this.domain.table('tasks').put(id, task)).catch((error: unknown) => {
+      this.owner.logger.warn(`superagent: task "${id}" was not saved`, error)
+    })
+    return task
+  }
+
+  /** Follow the Turns of worker Sessions, including those the person starts in the worker's own conversation. */
+  private observe(session: Session, event: SessionEvent): void {
+    if (this.stopping || (event.type !== 'turn/start' && event.type !== 'turn/end')) return
+    const task = this.taskOf(session.id)
+    if (task === undefined || task.state === 'stopped') return
+    if (event.type === 'turn/start') {
+      this.reported.delete(session.id)
+      if (task.state !== 'working') this.update(task, { state: 'working' })
+      return
+    }
+    if (this.reported.delete(session.id)) return
+    const outcome = unreportedOutcome(event.data.reason)
+    if (outcome === undefined) return
+    const { latestReply, repliedInTurn } = this.exchange.stateOf(session)
+    const quoted = latestReply === null || !repliedInTurn ? undefined : boundTail(latestReply, this.config.maxQuotedChars)
+    const updated = this.update(task, { state: outcome.state, summary: quoted ?? outcome.account })
+    const delivery = this.resolve(updated.mainSessionId).then((main) => {
+      if (!this.stopping) this.post(main, updated, 'unreported-end', unreportedText(updated, outcome.account, quoted))
+    }).catch((error: unknown) => {
+      this.owner.logger.warn(`superagent: the main conversation was not told that task "${task.id}" stopped working`, error)
+    }).finally(() => { this.deliveries.delete(delivery) })
+    this.deliveries.add(delivery)
+  }
+}

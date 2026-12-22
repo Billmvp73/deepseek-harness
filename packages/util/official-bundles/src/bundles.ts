@@ -82,6 +82,7 @@ export const OPTIONAL_BUNDLES = [
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-experimental-forge-bundle',
   '@deepseek-ai/dsh-session-auto-resume',
+  '@deepseek-ai/dsh-superagent',
   '@deepseek-ai/dsh-client-ui-connectors',
   '@deepseek-ai/dsh-client-ui-exec-host',
 ] as const satisfies readonly string[]

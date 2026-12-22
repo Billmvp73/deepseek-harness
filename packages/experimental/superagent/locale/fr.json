@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Super agent",
+    "description": "Parlez de tout un projet dans une seule conversation. Elle confie chaque travail à sa propre session et rapporte les résultats, sans que vous ayez à visiter chaque session. Ajoute le préréglage d’agent Main conversation. Chaque tâche effectue ses propres appels au modèle.",
+    "detail": "docs/DETAIL.md"
+  }
+}

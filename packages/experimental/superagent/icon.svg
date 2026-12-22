@@ -1,0 +1,13 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M18 14.5V19M18 19H9.5V22.5M18 19V22.5M18 19H26.5V22.5" stroke="url(#superagent-mark)" stroke-width="2.4" stroke-linejoin="round" />
+  <circle cx="18" cy="10.5" r="4" fill="url(#superagent-mark)" />
+  <circle cx="9.5" cy="25" r="2.6" fill="url(#superagent-mark)" />
+  <circle cx="18" cy="25" r="2.6" fill="url(#superagent-mark)" />
+  <circle cx="26.5" cy="25" r="2.6" fill="url(#superagent-mark)" />
+  <defs>
+    <linearGradient id="superagent-mark" x1="18" y1="6" x2="18" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AC2FF" />
+      <stop offset="1" stop-color="#4A65E8" />
+    </linearGradient>
+  </defs>
+</svg>

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Superagente",
+    "description": "Habla de todo un proyecto en una sola conversación. Asigna cada trabajo a su propia sesión y trae los resultados, para que no tengas que visitar cada sesión. Añade el ajuste de agente Main conversation. Cada tarea hace sus propias llamadas al modelo.",
+    "detail": "docs/DETAIL.md"
+  }
+}

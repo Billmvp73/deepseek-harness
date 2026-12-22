@@ -1,0 +1,58 @@
+/** Task records shared by the superagent service and its callers. */
+
+import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+
+/** Identity of one task a main conversation created. */
+export type TaskId = Branded<'SuperagentTaskId'>
+
+/**
+ * Where one task stands. `working`: its Session runs or has unread instructions. `waiting`: the task needs the main
+ * conversation or the person. `ready`: the worker reported a result to review. `failed`: the worker reported failure
+ * or its Turn failed. `stopped`: the main conversation ended the task.
+ */
+export type TaskState = 'working' | 'waiting' | 'ready' | 'failed' | 'stopped'
+
+/** What a worker may report about its own task. */
+export type TaskReportState = 'progress' | 'ready' | 'blocked' | 'failed'
+
+/** One delegated task and the Session that works on it. */
+export interface TaskRecord {
+  readonly id: TaskId
+  /** Session of the main conversation that owns the task. */
+  readonly mainSessionId: SessionId
+  /** Ordinary root Session that works on the task. */
+  readonly sessionId: SessionId
+  readonly title: string
+  readonly state: TaskState
+  /** Latest reported account of the task. */
+  readonly summary?: string
+  /** What the worker needs before it can continue. */
+  readonly needs?: string
+  /** Epoch milliseconds. */
+  readonly createdAt: number
+  /** Epoch milliseconds of the latest change. */
+  readonly updatedAt: number
+}
+
+/** A worker's account of its own task. */
+export interface TaskReport {
+  readonly state: TaskReportState
+  readonly summary: string
+  readonly needs?: string
+}
+
+/** Instructions for a new task. */
+export interface TaskRequest {
+  readonly title: string
+  readonly instructions: string
+}
+
+/** One task with the current activity of its Session. */
+export interface TaskDetail {
+  readonly task: TaskRecord
+  /** Whether the worker's Turn is running. */
+  readonly running: boolean
+  /** Text of the worker's latest reply, bounded by `maxQuotedChars`; absent before its first reply. */
+  readonly latestReply?: string
+}

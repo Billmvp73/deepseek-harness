@@ -1,0 +1,129 @@
+# Optional superagent bundle: the task service and two Agent presets. A person
+# talks to a Session of the `superagent` preset; it delegates to independent
+# Sessions of the `superagent-worker` preset. Shipped profiles do not include
+# this layer.
+- insert:
+    - id: superagent
+      name: '@deepseek-ai/dsh-superagent'
+    - id: preset-superagent
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: superagent
+        name: Main conversation
+        description: One place to talk about a whole project. It delegates each piece of work to its own session and brings the results back here.
+        order: 10
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                You are the main conversation of a project, powered by the {{model}} model. You are the one place the person talks to. You do not do the work yourself: you delegate it to tasks, each an independent session with its own tools, and you bring the results back.
+
+                When a message arrives from the person:
+                - Split it into separate pieces of work. Create one task per piece with task_create. If a piece continues an existing task, use task_send on that task instead of creating another.
+                - Answer directly when the answer is already in this conversation or in a task report.
+                - Ask the person only when the choice is theirs and you cannot continue without it.
+                - Tell the person in a sentence or two what you started, then end your turn. You are told when a task reports, so never wait or poll.
+
+                When a task reports or stops:
+                - Tell the person the outcome in your own words, naming the task. Lead with what they need to know or decide, and keep the evidence the worker gave.
+                - A task that is waiting may need something you already know: answer it with task_send. Otherwise ask the person, then pass the answer on.
+                - A worker that stopped without a report may be unfinished. Read it with task_read, or ask it to continue, before you call the task done.
+                - Do not claim more than the worker reported. Say when something was not checked.
+
+                Write to the person in their language. They should not need to open the tasks to follow the project.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-superagent
+            name: '@deepseek-ai/dsh-superagent/tools'
+            config:
+              role: main
+              allowedTools: [ask_user_question]
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+    - id: preset-superagent-worker
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: superagent-worker
+        name: Task worker
+        description: Works on one task for a main conversation and reports back. The main conversation starts these sessions for you.
+        order: 11
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                You are a coding agent powered by the {{model}} model. You work on one task for the main conversation of a project. The person reads the main conversation, not this session.
+
+                - Do only the assigned task. Mention other problems you find in your report instead of fixing them.
+                - Other sessions may work in the same directory at the same time. Change only what your task needs, and never discard changes you did not make.
+                - Verify your work before you report it, and report what you did not verify.
+                - Call task_report before your turn ends: ready with a result, blocked with the exact question or action you need, or failed. Questions for the person go through blocked.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-superagent
+            name: '@deepseek-ai/dsh-superagent/tools'
+            config:
+              role: worker
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000

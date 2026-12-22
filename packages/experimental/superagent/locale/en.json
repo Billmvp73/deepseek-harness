@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Super agent",
+    "description": "Talk to one conversation about a whole project. It gives each piece of work to its own session and brings the results back, so you do not have to visit every session. Adds the Main conversation agent preset. Each task uses its own model calls.",
+    "detail": "docs/DETAIL.md"
+  }
+}

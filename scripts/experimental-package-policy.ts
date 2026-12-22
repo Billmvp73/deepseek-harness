@@ -26,6 +26,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/webhook-github': '@deepseek-ai/dsh-webhook-github',
   'packages/experimental/forge-gitlab': '@deepseek-ai/dsh-forge-gitlab',
   'packages/experimental/session-auto-resume': '@deepseek-ai/dsh-session-auto-resume',
+  'packages/experimental/superagent': '@deepseek-ai/dsh-superagent',
   'packages/experimental/im': '@deepseek-ai/dsh-im',
   'packages/experimental/im-connector': '@deepseek-ai/dsh-im-connector',
   'packages/experimental/im-connector-lark': '@deepseek-ai/dsh-im-connector-lark',

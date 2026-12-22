@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Superagent",
+    "description": "Besprechen Sie ein ganzes Projekt in einer Unterhaltung. Sie übergibt jede Aufgabe an eine eigene Sitzung und bringt die Ergebnisse zurück, sodass Sie nicht jede Sitzung besuchen müssen. Fügt die Agent-Voreinstellung Main conversation hinzu. Jede Aufgabe verursacht eigene Modellaufrufe.",
+    "detail": "docs/DETAIL.md"
+  }
+}

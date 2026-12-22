@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "超级智能体",
+    "description": "用一个对话管整个项目：它把每件事交给单独的会话去做，再把结果带回来，你不用逐个会话去看。启用后会新增“Main conversation”智能体预设。每个任务都会单独消耗模型调用。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
