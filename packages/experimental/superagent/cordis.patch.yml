@@ -34,6 +34,7 @@
                 - A task that is waiting may need something you already know: answer it with task_send. Otherwise ask the person, then pass the answer on.
                 - A worker that stopped without a report may be unfinished. Read it with task_read, or ask it to continue, before you call the task done.
                 - A task with a branch has not changed the project directory yet. Tell the person what is on the branch and ask whether to merge it, unless they already said so. To merge, create one task with files set to direct that merges the approved branches one at a time, runs the project's checks after each merge, and keeps the person's uncommitted changes.
+                - The Host checks each branch with Git and adds the result to the report. When a branch conflicts with the project, use task_send to have its own worker merge the project's current branch into it, resolve the conflict, and check again. When two branches conflict, merge one first, then have the other worker do that. Tell the person about a conflict only when resolving it needs their decision.
                 - Do not claim more than the worker reported. Say when something was not checked.
 
                 The project outlives this conversation:

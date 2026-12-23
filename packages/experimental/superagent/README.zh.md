@@ -48,7 +48,9 @@ kind: "package-bundle"
 
 工作树从最新的提交开始。执行 Session 会得知项目目录中有多少未提交的路径不在工作树里。在文件系统允许副本共享数据块时（macOS 的 APFS，Linux 的 Btrfs 或 XFS），Git 忽略的文件（例如 `node_modules` 或 `.env`）会复制到工作树。在其他文件系统上只复制不超过 `maxCopiedFileBytes` 的单个文件，并告知执行 Session 需要安装什么。如果复制来的文件在工作树中不会被忽略，它会被删除，以免被误提交。
 
-无法创建工作树时，例如项目不是 Git 仓库或还没有提交，`copy` 任务会变成 `direct`；在它汇报之前，另一个需要 `direct` 的任务会被拒绝。主对话只在人同意之后，通过一个 `direct` 任务合并分支。归档执行 Session 时，如果工作树中没有未提交的内容，工作树会被移除；分支保留。
+无法创建工作树时，例如项目不是 Git 仓库或还没有提交，`copy` 任务会变成 `direct`；在它汇报之前，另一个需要 `direct` 的任务会被拒绝。修改文件的任务汇报 ready 或停下时，Host 会用 Git 检查它的工作，并把结果加入发给主对话的消息：分支有多少提交，工作树中还有多少未提交的内容，哪些文件会与项目当前提交冲突，以及哪些其他任务的未合并分支与它冲突。检查在内存中合并，不改变任何分支或文件。`direct` 任务结束后，消息会列出仍然冲突的分支。发生冲突的分支由它自己的执行 Session 在该分支上解决。
+
+主对话只在人同意之后，通过一个 `direct` 任务合并分支。归档执行 Session 时，如果工作树中没有未提交的内容，工作树会被移除；分支保留。
 
 主对话保存**项目笔记**：人说出长期有效的决定、偏好与事实，或要求记住某事时，它会记下来。一个项目就是一个 Workspace。每个新的主对话开始时都会得到全部笔记，以及该项目其他对话的最新任务；每个执行 Session 开始时也会得到笔记。因此人可以开始新对话而不必重复说明。要查看、修改或删除笔记，请告诉主对话。给早先对话的任务发消息会把它移到当前对话，之后由当前对话接收汇报。
 
@@ -77,7 +79,7 @@ kind: "package-bundle"
 <details>
 <summary>实现细节——点击展开</summary>
 
-[`src/index.ts`](src/index.ts) 拥有 `ctx.superagent`。它通过 Session 控制器创建执行 Session，在 `superagent` 存储域中为每个任务保存一条记录，并用 `Agent.steer` 投递消息；空闲的接收方会因此开始一个 Turn。[`src/exchange.ts`](src/exchange.ts) 从 Session 日志投影出当前 Turn 中人的消息与 Agent 的最新回复。[`src/checkout.ts`](src/checkout.ts) 通过 [`ctx.worktrees`](../worktree/README.zh.md) 创建工作树，并把被忽略的文件复制进去。[`src/notes.ts`](src/notes.ts) 存储项目笔记，[`src/project-context.ts`](src/project-context.ts) 把它们加入 Session 的历史。[`src/tools.ts`](src/tools.ts) 注册单个角色的工具；对主对话，它还会在 `tools/pre-execute` 中拒绝其他工具，并对模型隐藏它们。[`src/client/mount.ts`](src/client/mount.ts) 跟随 `superagent` Remote 任务归属流，并交给 [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.zh.md#nested-sessions)。[`cordis.patch.yml`](cordis.patch.yml) 包含两个预设与工作树服务；Forge 或 Git 工作树组合包提供该服务时，这一行保持停用。
+[`src/index.ts`](src/index.ts) 拥有 `ctx.superagent`。它通过 Session 控制器创建执行 Session，在 `superagent` 存储域中为每个任务保存一条记录，并用 `Agent.steer` 投递消息；空闲的接收方会因此开始一个 Turn。[`src/exchange.ts`](src/exchange.ts) 从 Session 日志投影出当前 Turn 中人的消息与 Agent 的最新回复。[`src/checkout.ts`](src/checkout.ts) 通过 [`ctx.worktrees`](../worktree/README.zh.md) 创建工作树，并把被忽略的文件复制进去。[`src/branch-check.ts`](src/branch-check.ts) 用 `git merge-tree` 试合并。[`src/notes.ts`](src/notes.ts) 存储项目笔记，[`src/project-context.ts`](src/project-context.ts) 把它们加入 Session 的历史。[`src/tools.ts`](src/tools.ts) 注册单个角色的工具；对主对话，它还会在 `tools/pre-execute` 中拒绝其他工具，并对模型隐藏它们。[`src/client/mount.ts`](src/client/mount.ts) 跟随 `superagent` Remote 任务归属流，并交给 [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.zh.md#nested-sessions)。[`cordis.patch.yml`](cordis.patch.yml) 包含两个预设与工作树服务；Forge 或 Git 工作树组合包提供该服务时，这一行保持停用。
 
 - 任务属于一个主对话，最初是创建它的那个。同一 Workspace 的主对话可以读取和停止它，`task_send` 会把它移给发送方。其他 Session 不能访问它，执行 Session 也不能创建任务。
 - 项目笔记在 `superagent_notes` 存储域中按 Workspace 各存一条记录。修改逐个执行，并在工具返回前保存。
@@ -109,7 +111,7 @@ kind: "package-bundle"
 
 #### 模型看到的内容
 
-主对话看到 [`cordis.patch.yml`](cordis.patch.yml) 中的人设，以及[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-superagent)中的工具。执行 Session 的汇报以用户角色消息送达；`blocked` 会追加 `Needed to continue: <needs>`。有自己分支的任务，其汇报末尾会写明分支。未汇报就停下的执行 Session 会产生 `Task "<title>" (<task id>) stopped working without calling task_report.`、一句说明 Turn 如何结束的话，以及它最后的文字。在首个请求、压缩后的首个请求，以及其他对话修改笔记后的下一个请求中，人的消息之后会跟一条项目背景消息；没有笔记也没有早先任务的项目不会添加任何内容。
+主对话看到 [`cordis.patch.yml`](cordis.patch.yml) 中的人设，以及[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-superagent)中的工具。执行 Session 的汇报以用户角色消息送达；`blocked` 会追加 `Needed to continue: <needs>`。修改过文件的任务，其摘要之后会跟 `Checked with Git:` 与检查结果。未汇报就停下的执行 Session 会产生 `Task "<title>" (<task id>) stopped working without calling task_report.`、一句说明 Turn 如何结束的话，以及它最后的文字。在首个请求、压缩后的首个请求，以及其他对话修改笔记后的下一个请求中，人的消息之后会跟一条项目背景消息；没有笔记也没有早先任务的项目不会添加任何内容。
 
 ##### 汇报消息
 
@@ -157,7 +159,7 @@ Latest tasks of other conversations in this project. Use task_read for details, 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **冲突在合并时才出现**——两个分支修改了相同的行，只有在合并时才会冲突；此前没有提醒。
+- **冲突在汇报时检查**——两个运行中的任务修改了相同的行，会在其中一个汇报或停下时发现，而不是在每次提交时。只能发现文本冲突；其他冲突要靠每次合并后的检查发现。2.38 之前的 Git 不能试合并，消息会写明这一点。
 - **`read` 不强制**——执行 Session 被告知不要修改文件，但它的工具仍可以修改。
 - **汇报之后的 `direct`**——人给已完成的 `direct` 执行 Session 发消息，会让它与另一个 `direct` 任务同时运行。
 - **复制的环境**——保存绝对路径的工具环境（例如 Python 虚拟环境）复制后仍指向项目目录。

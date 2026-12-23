@@ -1,6 +1,7 @@
 /** Model-visible text exchanged between a main conversation and its workers. */
 
 import type { TurnEndReason } from '@deepseek-ai/dsh-session'
+import type { BranchCheck } from './branch-check.ts'
 import type { PreparedCheckout } from './checkout.ts'
 import type { TaskRecord, TaskReport, TaskState } from './types.ts'
 
@@ -74,16 +75,37 @@ export function followUpText(text: string, messages: readonly string[]): string 
   return `Message from the main conversation about your task:\n\n${text}${quotePerson(messages)}`
 }
 
+/** State what the Host found about a task's branch, which the worker's own account may omit. */
+function branchText(task: TaskRecord, check: BranchCheck | undefined): string {
+  if (check === undefined) return task.checkout === undefined ? '' : `\n\nIts changes are on branch ${task.checkout.branch}, not in the project directory.`
+  const { target, own, others } = check
+  const lines: string[] = []
+  if (own !== undefined) {
+    const branch = String(task.checkout?.branch)
+    lines.push(own.commits === 0
+      ? `Its branch ${branch} has no commits.`
+      : `Its changes are on branch ${branch} (${String(own.commits)} commit(s)), not in the project directory.`)
+    if (own.uncommitted > 0) lines.push(`Its worktree has ${String(own.uncommitted)} uncommitted path(s), which a merge would leave out.`)
+    if (own.conflicts === undefined) lines.push(`Git could not tell whether it merges into ${target}.`)
+    else if (own.conflicts.length > 0) lines.push(`Merging it into ${target} would conflict in: ${nameList(own.conflicts)}.`)
+    else if (own.commits > 0) lines.push(`It would merge into ${target} without conflicts.`)
+  }
+  for (const { task: other, files } of others) {
+    lines.push(`Branch ${other.checkout.branch} of task "${other.title}" (${other.state}) conflicts with ${own === undefined ? target : 'it'} in: ${nameList(files)}.`)
+  }
+  return lines.length === 0 ? '' : `\n\nChecked with Git: ${lines.join(' ')}`
+}
+
 /**
  * Compose the message that carries a worker's report to its main conversation.
  * @param task - task the worker reported on.
  * @param report - the worker's account.
+ * @param check - what Git says about its work, when that was checked.
  * @returns the message text.
  */
-export function reportText(task: TaskRecord, report: TaskReport): string {
+export function reportText(task: TaskRecord, report: TaskReport, check?: BranchCheck): string {
   const needs = report.needs === undefined ? '' : `\n\nNeeded to continue: ${report.needs}`
-  const branch = task.checkout === undefined ? '' : `\n\nIts changes are on branch ${task.checkout.branch}, not in the project directory.`
-  return `Task "${task.title}" (${task.id}) reported ${report.state}.\n\n${report.summary}${needs}${branch}`
+  return `Task "${task.title}" (${task.id}) reported ${report.state}.\n\n${report.summary}${needs}${branchText(task, check)}`
 }
 
 /** Task state and account a Turn leaves when its worker reported nothing. */
@@ -121,9 +143,10 @@ export function unreportedOutcome(reason: TurnEndReason): UnreportedOutcome | un
  * @param task - task whose Turn ended.
  * @param account - one sentence on how the Turn ended.
  * @param reply - the worker's last text of that Turn, when it wrote any.
+ * @param check - what Git says about its work, when that was checked.
  * @returns the message text.
  */
-export function unreportedText(task: TaskRecord, account: string, reply: string | undefined): string {
+export function unreportedText(task: TaskRecord, account: string, reply: string | undefined, check?: BranchCheck): string {
   const quoted = reply === undefined ? '' : `\n\nIts last message:\n${reply}`
-  return `Task "${task.title}" (${task.id}) stopped working without calling task_report. ${account}${quoted}`
+  return `Task "${task.title}" (${task.id}) stopped working without calling task_report. ${account}${quoted}${branchText(task, check)}`
 }

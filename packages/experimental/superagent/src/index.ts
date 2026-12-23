@@ -19,7 +19,8 @@ import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
-import { checkoutRefusal, checkoutSource, prepareCheckout, type CarryConfig, type PreparedCheckout } from './checkout.ts'
+import { checkBranches, type BranchCheck, type BranchTask } from './branch-check.ts'
+import { checkoutRefusal, checkoutSource, prepareCheckout, type CarryConfig, type CheckoutSource, type PreparedCheckout } from './checkout.ts'
 import { superagentDomain } from './domain.ts'
 import { SuperagentError } from './error.ts'
 import { exchangeProjection, type ExchangeState } from './exchange.ts'
@@ -113,6 +114,8 @@ export default class Superagent extends TypertRemoteService {
   private view: SuperagentView = { tasks: [] }
   private writes: Promise<void> = Promise.resolve()
   private stopping = false
+  /** Ends checks of finished work when the service stops. */
+  private readonly lifetime = new AbortController()
   private domain!: Domain<typeof superagentDomain>
   private exchange!: ProjectionHandle<ExchangeState>
   private projectContext!: ProjectionHandle<ProjectContextState>
@@ -136,6 +139,7 @@ export default class Superagent extends TypertRemoteService {
     this.domain = domain
     ctx.effect(() => async () => {
       this.stopping = true
+      this.lifetime.abort(/* plain-error: abort reason of an internal check; no caller reads it. */ new Error('superagent stopped'))
       // Open streams end, so a browser reopens them on the next instance.
       for (const listener of [...this.listeners]) listener()
       await Promise.allSettled(this.deliveries)
@@ -198,7 +202,7 @@ export default class Superagent extends TypertRemoteService {
       throw new SuperagentError('a worker cannot create tasks; report to the main conversation instead', 'SUPERAGENT_NESTED_TASK')
     }
     const quoted = this.exchange.stateOf(main.session).personMessages
-    const source = checkoutSource(this.owner, this.projectOf(main.id)?.path ?? main.session.header.cwd)
+    const source = this.sourceOf(main)
     let files = request.files ?? 'copy'
     let refusal: string | undefined
     if (files === 'copy') {
@@ -375,13 +379,14 @@ export default class Superagent extends TypertRemoteService {
     const task = active()
     if (report.state === 'progress') return this.update(task, { state: 'working', summary: report.summary })
     const main = await this.resolve(task.mainSessionId)
+    const check = report.state === 'ready' ? await this.checkWork(main, task) : undefined
     const updated = this.update(active(), {
       state: REPORTED_STATES[report.state],
       summary: report.summary,
       ...(report.needs === undefined ? {} : { needs: report.needs }),
     })
     this.reported.add(worker.id)
-    this.post(main, updated, 'report', reportText(updated, report))
+    this.post(main, updated, 'report', reportText(updated, report, check))
     return updated
   }
 
@@ -428,6 +433,20 @@ export default class Superagent extends TypertRemoteService {
     }
     this.directoryClaims.add(project)
     return { [Symbol.dispose]: () => { this.directoryClaims.delete(project) } }
+  }
+
+  /** The caller's project directory with the services that create worktrees of it, where both exist. */
+  private sourceOf(main: Agent): CheckoutSource | undefined {
+    return checkoutSource(this.owner, this.projectOf(main.id)?.path ?? main.session.header.cwd)
+  }
+
+  /** Ask Git what a task that changed files left behind. */
+  private checkWork(main: Agent, task: TaskRecord): Promise<BranchCheck | undefined> {
+    const source = this.sourceOf(main)
+    if (source === undefined || task.files === undefined || task.files === 'read') return Promise.resolve(undefined)
+    const others = this.list(main, 'project')
+      .filter((other): other is BranchTask => other.id !== task.id && other.checkout !== undefined && other.state !== 'stopped')
+    return checkBranches(source, task, others, this.lifetime.signal)
   }
 
   /** The caller's Workspace, or its directory when it belongs to none. */
@@ -509,8 +528,9 @@ export default class Superagent extends TypertRemoteService {
     const { latestReply, repliedInTurn } = this.exchange.stateOf(session)
     const quoted = latestReply === null || !repliedInTurn ? undefined : boundTail(latestReply, this.config.maxQuotedChars)
     const updated = this.update(task, { state: outcome.state, summary: quoted ?? outcome.account })
-    const delivery = this.resolve(updated.mainSessionId).then((main) => {
-      if (!this.stopping) this.post(main, updated, 'unreported-end', unreportedText(updated, outcome.account, quoted))
+    const delivery = this.resolve(updated.mainSessionId).then(async (main) => {
+      const check = await this.checkWork(main, updated)
+      if (!this.stopping) this.post(main, updated, 'unreported-end', unreportedText(updated, outcome.account, quoted, check))
     }).catch((error: unknown) => {
       this.owner.logger.warn(`superagent: the main conversation was not told that task "${task.id}" stopped working`, error)
     }).finally(() => { this.deliveries.delete(delivery) })

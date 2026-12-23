@@ -96,14 +96,28 @@ async function run(
   return { ok: exitCode === 0, text: lossy ? text.slice(text.indexOf('\0') + 1) : text }
 }
 
-/** Run one read-only Git command. A repository's own configuration can name a monitor program, which these never start. */
-function git(source: CheckoutSource, cwd: string, args: readonly string[], signal: AbortSignal): Promise<{ ok: boolean; text: string }> {
+/**
+ * Run one Git command that changes no branch, index, or file. A repository's own configuration can name a monitor
+ * program, which these commands never start.
+ * @param source - services that run it.
+ * @param cwd - directory it runs in.
+ * @param args - Git arguments.
+ * @param signal - cancellation.
+ * @returns whether it succeeded and its output, also after a failure.
+ */
+export function git(
+  source: CheckoutSource, cwd: string, args: readonly string[], signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
   return run(source, cwd, ['git', '-c', 'core.fsmonitor=false', ...args], signal)
 }
 
-/** Complete NUL-terminated paths, without the separator Git appends to a directory. */
-function paths({ text }: { readonly text: string }): string[] {
-  return text.split('\0').slice(0, -1).map(path => (path.endsWith('/') ? path.slice(0, -1) : path))
+/**
+ * Split a list Git terminated with NUL characters.
+ * @param output - command result.
+ * @returns the complete paths, without the separator Git appends to a directory.
+ */
+export function gitPaths(output: { readonly text: string }): string[] {
+  return output.text.split('\0').slice(0, -1).map(path => (path.endsWith('/') ? path.slice(0, -1) : path))
 }
 
 const contains = (parent: string, child: string): boolean => child === parent || child.startsWith(`${parent}/`)
@@ -177,7 +191,7 @@ async function carry(
 async function carryIgnored(
   source: CheckoutSource, checkout: string, cloning: boolean, config: CarryConfig, signal: AbortSignal,
 ): Promise<{ carried: string[]; omitted: string[] }> {
-  const ignored = paths(await git(source, source.directory, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], signal))
+  const ignored = gitPaths(await git(source, source.directory, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], signal))
   // The checkouts themselves are ignored files of the project directory.
   const pool = relative(source.directory, dirname(checkout)).split(sep).join('/')
   const carried: string[] = []
@@ -191,7 +205,7 @@ async function carryIgnored(
   }
   if (carried.length === 0) return { carried, omitted }
   // An ignore rule that is not committed does not apply in the checkout, where the file could then be committed.
-  const exposed = paths(await git(source, checkout, ['ls-files', '--others', '--exclude-standard', '--directory', '-z'], signal))
+  const exposed = gitPaths(await git(source, checkout, ['ls-files', '--others', '--exclude-standard', '--directory', '-z'], signal))
   const kept: string[] = []
   for (const path of carried) {
     if (exposed.some(found => contains(path, found) || contains(found, path))) {
@@ -231,7 +245,7 @@ export async function prepareCheckout(
     prepared: {
       directory: source.directory,
       checkout: { path, branch: created.branch, baseCommit: created.baseCommit },
-      uncommitted: paths(status).length,
+      uncommitted: gitPaths(status).length,
       ...await carryIgnored(source, path, await sharesBlocks(created.path), config, signal),
     },
   }

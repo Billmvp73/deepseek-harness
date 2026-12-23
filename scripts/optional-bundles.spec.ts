@@ -4,6 +4,7 @@ import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { loadOverlayPatches } from '../packages/boot/app-boot/src/index.ts'
@@ -175,8 +176,7 @@ describe('optional bundles', () => {
     const forge = '@deepseek-ai/dsh-experimental-forge-bundle'
     const row = flattenRows(composeEntries([...shipped, bundle(name).patches])).find(entry => entry.name === '@deepseek-ai/dsh-experimental-worktree')
     const { disabled: { __jsExpr: condition } } = JSON.parse(JSON.stringify(row)) as { disabled: { __jsExpr: string } }
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- evaluates the shipped row's own condition.
-    const disabled = new Function('ctx', `return ${condition}`) as (ctx: object) => boolean
+    const disabled = (ctx: object): unknown => runInNewContext(condition, { ctx })
     const started = (startedBundles: string[]) => disabled({ get: () => ({ startedBundles }) })
     expect(started([name])).toBe(false)
     expect(started([name, forge])).toBe(true)

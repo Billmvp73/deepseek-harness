@@ -73,7 +73,7 @@ async function assignment(run: Run, sessionId: Awaited<ReturnType<typeof create>
 }
 
 describe('a project in Git', () => {
-  it('gives each task its own branch and directory, and names the branch in its report', async () => {
+  it('gives each task its own branch and directory, and reports a branch without commits', async () => {
     const run = await start({ checkouts: repository({ 'a.txt': 'one\n' }) }, request => (
       request.main || request.texts.at(-1)!.startsWith('{') ? { text: 'Done.' } : { tool: 'task_report', args: { state: 'ready', summary: 'Changed.' } }))
     const base = await git(run.workspace, 'rev-parse', 'HEAD')
@@ -86,7 +86,7 @@ describe('a project in Git', () => {
       expect(await assignment(run, task.sessionId)).toContain(`your own Git worktree ${path} on the new branch ${task.id}, which starts at commit ${base}`)
     }
     expect(await git(run.workspace, 'status', '--porcelain')).toBe('')
-    await eventually(() => { expect(deliveries(run.main).map(({ text }) => text)).toContainEqual(expect.stringContaining(`Its changes are on branch ${first.id}, not in the project directory.`)) })
+    await eventually(() => { expect(deliveries(run.main).map(({ text }) => text)).toContainEqual(expect.stringContaining(`Checked with Git: Its branch ${first.id} has no commits.`)) })
     const listed = await call(run.ctx, run.main, 'task_list')
     expect(listed.value).toMatchObject({ tasks: [{ files: 'copy', branch: first.id, worktree: first.checkout!.path }, { branch: second.id }] })
     await run.stop()
@@ -239,6 +239,91 @@ describe('a project in Git', () => {
     failing.mockImplementationOnce(() => { control.abort(new Error('cancelled')); return Promise.reject(new Error('late')) })
     await expect(run.ctx.superagent.create(run.main, { title: 'Job', instructions: 'Do it.' }, control.signal)).rejects.toThrow('cancelled')
     expect(run.ctx.superagent.list(run.main)).toEqual([])
+  })
+})
+
+describe('the check of finished work', () => {
+  const report = (summary: string) => ({ tool: 'task_report', args: { state: 'ready', summary } })
+  /** A project whose workers wait, so that the test commits and reports for them. */
+  async function finishing() {
+    const run = await start({ checkouts: repository({ 'a.txt': 'one\n', 'b.txt': 'one\n' }) })
+    const commit = async (cwd: string, content: Record<string, string>) => {
+      await files(cwd, content)
+      await git(cwd, 'add', '-A')
+      await git(cwd, 'commit', '-m', 'change')
+    }
+    const finish = async (task: Awaited<ReturnType<typeof create>>): Promise<string> => {
+      const before = deliveries(run.main).length
+      const result = await call(run.ctx, await agentOf(run.ctx, task.sessionId), 'task_report', report('Changed.').args)
+      expect(result.isError).not.toBe(true)
+      await eventually(() => { expect(deliveries(run.main).length).toBeGreaterThan(before) })
+      return deliveries(run.main).at(-1)!.text
+    }
+    return { run, commit, finish }
+  }
+
+  it('says that a branch merges, and what its worktree still holds', async () => {
+    const { run, commit, finish } = await finishing()
+    const task = await create(run)
+    await commit(task.checkout!.path, { 'a.txt': 'two\n' })
+    await files(task.checkout!.path, { 'left.txt': 'x' })
+    const text = await finish(task)
+    expect(text).toContain(`Its changes are on branch ${task.id} (1 commit(s)), not in the project directory. Its worktree has 1 uncommitted path(s), which a merge would leave out. It would merge into main without conflicts.`)
+  })
+
+  it('names conflicts with the project and with the open branches of other tasks', async () => {
+    const { run, commit, finish } = await finishing()
+    const [first, second, stopped] = [await create(run, 'copy', 'First'), await create(run, 'copy', 'Second'), await create(run, 'copy', 'Stopped')]
+    await commit(first.checkout!.path, { 'a.txt': 'first\n', 'b.txt': 'first\n' })
+    await commit(second.checkout!.path, { 'a.txt': 'second\n' })
+    await commit(stopped.checkout!.path, { 'a.txt': 'stopped\n' })
+    run.ctx.superagent.stop(run.main, stopped.id)
+    await commit(run.workspace, { 'b.txt': 'main\n' })
+    const text = await finish(first)
+    expect(text).toContain('Merging it into main would conflict in: b.txt.')
+    expect(text).toContain(`Branch ${second.id} of task "Second" (working) conflicts with it in: a.txt.`)
+    expect(text).not.toContain('Stopped')
+  })
+
+  it('names the branches that conflict after a direct task merged another', async () => {
+    const { run, commit, finish } = await finishing()
+    const [first, second, unrelated] = [await create(run), await create(run, 'copy', 'Second'), await create(run)]
+    await commit(first.checkout!.path, { 'a.txt': 'first\n' })
+    await commit(second.checkout!.path, { 'a.txt': 'second\n' })
+    await commit(unrelated.checkout!.path, { 'b.txt': 'other\n' })
+    const merging = await create(run, 'direct', 'Merge')
+    await git(run.workspace, 'merge', '-q', first.id)
+    expect((await finish(merging)).split('Checked with Git: ')[1]).toBe(`Branch ${second.id} of task "Second" (working) conflicts with main in: a.txt.`)
+  })
+
+  it('adds nothing for a direct task that leaves no conflict, a reading task, or a project without commits', async () => {
+    const { run, finish } = await finishing()
+    expect(await finish(await create(run, 'direct'))).not.toContain('Checked with Git')
+    expect(await finish(await create(run, 'read'))).not.toContain('Checked with Git')
+    const plain = await start({ checkouts: () => Promise.resolve() })
+    const task = await create(plain)
+    await call(plain.ctx, await agentOf(plain.ctx, task.sessionId), 'task_report', report('Changed.').args)
+    await eventually(() => { expect(deliveries(plain.main)[0]?.text).toMatch(/Changed\.$/) })
+  })
+
+  it('admits that Git could not try the merge, and still names the branch when Git fails entirely', async () => {
+    const { run, finish } = await finishing()
+    const spawn = run.ctx.subprocess.spawn.bind(run.ctx.subprocess)
+    const failing = new Set(['merge-tree'])
+    const [task, other] = [await create(run), await create(run)]
+    await git(other.checkout!.path, 'commit', '--allow-empty', '-m', 'empty')
+    vi.spyOn(run.ctx.subprocess, 'spawn').mockImplementation(spec => spawn(
+      spec.argv.some(part => failing.has(part)) ? { ...spec, argv: [spec.argv[0]!, 'no-such-command'] } : spec,
+    ))
+    expect(await finish(task)).toContain('Git could not tell whether it merges into main.')
+    failing.add('--abbrev-ref')
+    expect(await finish(other)).toContain(`Its changes are on branch ${other.id}, not in the project directory.`)
+  })
+
+  it('is part of the message about a worker that stopped without a report', async () => {
+    const run = await start({ checkouts: repository({ 'a.txt': 'one\n' }) }, () => ({ text: 'Finished.' }))
+    const task = await create(run)
+    await eventually(() => { expect(deliveries(run.main)[0]?.text).toContain(`Its last message:\nFinished.\n\nChecked with Git: Its branch ${task.id} has no commits.`) })
   })
 })
 
