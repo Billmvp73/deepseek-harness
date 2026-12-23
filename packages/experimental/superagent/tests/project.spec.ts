@@ -136,7 +136,7 @@ describe('tasks of an earlier conversation', () => {
     await turn(later, 'Hello.')
     expect(contexts(later)[0]).toContain('Open')
     expect(contexts(later)[0]).not.toContain('Old')
-    const task = await run.ctx.superagent.create(later, { title: 'New', instructions: 'Do it.' }, signal())
+    const task = await run.ctx.superagent.create(later, { title: 'New', instructions: 'Do it.', files: 'read' }, signal())
     await eventually(() => { expect(run.requests.filter(request => !request.main).length).toBeGreaterThan(1) })
     expect(contexts(await agentOf(run.ctx, task.sessionId))).toEqual([])
     expect(open.state).toBe('working')

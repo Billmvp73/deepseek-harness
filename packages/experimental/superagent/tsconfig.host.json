@@ -19,11 +19,14 @@
     { "path": "../../llm/llm" },
     { "path": "../../session/session-projection" },
     { "path": "../../session/session-title" },
+    { "path": "../../session/working-directory" },
     { "path": "../../storage/storage-domain" },
+    { "path": "../../subprocess/subprocess" },
     { "path": "../../typert/protocol" },
     { "path": "../../typert/registry" },
     { "path": "../../util/brand" },
     { "path": "../../util/error" },
-    { "path": "../../workspace/workspace" }
+    { "path": "../../workspace/workspace" },
+    { "path": "../worktree" }
   ]
 }

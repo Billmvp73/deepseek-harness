@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Give a project one conversation to talk to. The main conversation answers small questions, splits larger requests into tasks, starts one independent Session per task, and brings each result back, so a person follows the project without opening every Session. The Host records each task and tells the main conversation when a worker stops without a report. Notes of the project carry over to every later conversation.
+Give a project one conversation to talk to. The main conversation answers small questions, splits larger requests into tasks, starts one independent Session per task, keeps their changes apart, and brings each result back, so a person follows the project without opening every Session. The Host records each task and tells the main conversation when a worker stops without a report. Notes of the project carry over to every later conversation.
 
 ## Table of Contents
 
@@ -38,9 +38,21 @@ In Web and Desktop, the sidebar shows a worker under its main conversation inste
 
 A task is in one of five states: `working`, `waiting` (the worker needs an answer or stopped without a report), `ready` (a result is available), `failed`, or `stopped`. A message to a `waiting`, `ready`, or `failed` task returns it to `working`; a `stopped` task accepts no more messages.
 
+Each task says how it uses the project's files, and the main conversation chooses:
+
+| Files | What the worker does |
+|---|---|
+| `copy` (default) | Changes files in its own Git worktree on a new branch named after the task. The project directory stays unchanged until someone merges the branch. |
+| `read` | Looks things up in the project directory and changes nothing. |
+| `direct` | Changes the project directory itself, such as merging finished branches. Only one such task is unfinished at a time. |
+
+A worktree starts at the latest commit. The worker is told how many uncommitted paths of the project directory it lacks. Files that Git ignores, such as `node_modules` or `.env`, are copied into the worktree where the filesystem lets copies share their blocks: APFS on macOS, Btrfs or XFS on Linux. Elsewhere only single files up to `maxCopiedFileBytes` are copied, and the worker is told what to install. A copied file that the worktree would not ignore is removed again, so it cannot be committed by accident.
+
+Where a worktree is impossible, for example because the project is not a Git repository or has no commit, a `copy` task becomes `direct`, and another task that needs `direct` is refused until it reports. The main conversation merges branches only after the person agrees, through a `direct` task. Archiving a worker's Session removes its worktree when nothing in it is uncommitted; the branch stays.
+
 The main conversation keeps **project notes**: lasting decisions, preferences, and facts, saved when the person states them or asks it to remember something. A project is one Workspace. Every new main conversation starts with all notes and the latest tasks of the project's other conversations, and every worker starts with the notes, so a person can begin a new conversation without repeating themselves. Ask the main conversation to show, change, or delete a note. Sending a message to a task of an earlier conversation moves it to the current one, which then receives its reports.
 
-The service accepts four settings:
+The service accepts six settings:
 
 ```yaml
 - id: superagent
@@ -49,9 +61,11 @@ The service accepts four settings:
     maxQuotedChars: 4000
     maxNotesChars: 12000
     maxEarlierTasks: 10
+    carryIgnoredFiles: true
+    maxCopiedFileBytes: 1048576
 ```
 
-`workerPreset` names the Agent preset of new workers. It must mount `@deepseek-ai/dsh-superagent/tools` with `role: worker`, otherwise the worker has no `task_report`. `maxQuotedChars` bounds how much of a worker's reply is quoted to the main conversation. `maxNotesChars` limits all notes of one project together; a note beyond it is refused. `maxEarlierTasks` limits the tasks of other conversations that a new one is told about.
+`workerPreset` names the Agent preset of new workers. It must mount `@deepseek-ai/dsh-superagent/tools` with `role: worker`, otherwise the worker has no `task_report`. `maxQuotedChars` bounds how much of a worker's reply is quoted to the main conversation. `maxNotesChars` limits all notes of one project together; a note beyond it is refused. `maxEarlierTasks` limits the tasks of other conversations that a new one is told about. `carryIgnoredFiles: false` copies no ignored file into a worktree.
 
 To change what the main conversation may use, copy the preset and set `allowedTools` on its `@deepseek-ai/dsh-superagent/tools` row. That plugin fails to load outside an Agent preset, where its restriction would reach every Agent.
 
@@ -63,12 +77,14 @@ To change what the main conversation may use, copy the preset and set `allowedTo
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-[`src/index.ts`](src/index.ts) owns `ctx.superagent`. It creates workers through the Session controller, stores one record per task in the `superagent` storage domain, and delivers messages with `Agent.steer`, which starts a Turn on an idle recipient. [`src/exchange.ts`](src/exchange.ts) projects from the Session log the person's messages of the current Turn and the Agent's latest reply. [`src/notes.ts`](src/notes.ts) stores the project notes, and [`src/project-context.ts`](src/project-context.ts) adds them to a Session's history. [`src/tools.ts`](src/tools.ts) registers the tools of one role; for the main conversation it also denies other tools in `tools/pre-execute` and hides them from the model. [`src/client/mount.ts`](src/client/mount.ts) follows the `superagent` Remote stream of task placements and hands it to [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.md#nested-sessions). [`cordis.patch.yml`](cordis.patch.yml) holds both presets.
+[`src/index.ts`](src/index.ts) owns `ctx.superagent`. It creates workers through the Session controller, stores one record per task in the `superagent` storage domain, and delivers messages with `Agent.steer`, which starts a Turn on an idle recipient. [`src/exchange.ts`](src/exchange.ts) projects from the Session log the person's messages of the current Turn and the Agent's latest reply. [`src/checkout.ts`](src/checkout.ts) creates a worktree through [`ctx.worktrees`](../worktree/README.md) and copies ignored files into it. [`src/notes.ts`](src/notes.ts) stores the project notes, and [`src/project-context.ts`](src/project-context.ts) adds them to a Session's history. [`src/tools.ts`](src/tools.ts) registers the tools of one role; for the main conversation it also denies other tools in `tools/pre-execute` and hides them from the model. [`src/client/mount.ts`](src/client/mount.ts) follows the `superagent` Remote stream of task placements and hands it to [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.md#nested-sessions). [`cordis.patch.yml`](cordis.patch.yml) holds both presets and the worktree service, which stays off while the Forge or Git worktree bundle provides it.
 
 - A task belongs to one main conversation, first the one that created it. Main conversations of the same Workspace can read and stop it, and `task_send` moves it to the sender. Other Sessions cannot reach it, and a worker cannot create tasks.
 - Project notes are one record per Workspace in the `superagent_notes` storage domain. Changes are applied one at a time and are stored before the tool returns.
 - The person's messages of the current Turn are attached by the program, not by the model, so a worker always receives the original wording.
 - When a worker's Turn ends without a report that needs attention, the Host sends the main conversation the worker's last text and how the Turn ended. Ending a Turn because the Host shuts down sends nothing.
+- The worktree is created after the worker's Session and before its instructions, so the worker never acts in the project directory by mistake. Coded failures turn the task into a `direct` one; other failures reach the caller.
+- The project directory is reserved for a `direct` task from before its Session exists until its record is stored, so two tasks created together cannot both take it.
 - Records are stored before a new worker receives its instructions. Later state changes are saved in order in the background; a failed save is logged and the in-memory state remains.
 
 No runtime invariant companion is published: task ownership and state changes are decided in the single service that holds the records.
@@ -93,7 +109,7 @@ No runtime invariant companion is published: task ownership and state changes ar
 
 #### What the model sees
 
-The main conversation sees its persona from [`cordis.patch.yml`](cordis.patch.yml) and the tools in the [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-superagent). A worker's report arrives as a user-role message; `blocked` adds `Needed to continue: <needs>`. A worker that stops without a report produces `Task "<title>" (<task id>) stopped working without calling task_report.`, one sentence on how its Turn ended, and its last text. A project context message follows the person's message in the first request, in the first request after a compaction, and in the next request after another conversation changed the notes; a project without notes and earlier tasks adds nothing.
+The main conversation sees its persona from [`cordis.patch.yml`](cordis.patch.yml) and the tools in the [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-superagent). A worker's report arrives as a user-role message; `blocked` adds `Needed to continue: <needs>`. The report of a task with its own branch ends by naming the branch. A worker that stops without a report produces `Task "<title>" (<task id>) stopped working without calling task_report.`, one sentence on how its Turn ended, and its last text. A project context message follows the person's message in the first request, in the first request after a compaction, and in the next request after another conversation changed the notes; a project without notes and earlier tasks adds nothing.
 
 ##### Report message
 
@@ -127,7 +143,7 @@ The preset keeps a fixed prefix and reports and project context append to the hi
 
 #### What the model sees
 
-A worker sees its own persona, the tools of its preset, and `task_report`. Its first message names the task, gives the instructions, quotes the person's messages of that Turn in `<person_message>` elements, and asks for a report. Attachments are named, not forwarded. When the project has notes, a project context message without the task list follows.
+A worker sees its own persona, the tools of its preset, and `task_report`. Its first message names the task, gives the instructions, quotes the person's messages of that Turn in `<person_message>` elements, says where the worker works and what it may change there, and asks for a report. Attachments are named, not forwarded. When the project has notes, a project context message without the task list follows.
 
 #### Token effect
 
@@ -141,7 +157,11 @@ The preset keeps a fixed prefix. Instructions append to the history.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Shared directory** — workers of one main conversation work in the same directory and can change the same file. Worktree isolation is not connected.
+- **Conflicts appear at the merge** — two branches that change the same lines conflict only when they are merged; nothing warns earlier.
+- **Not enforced for `read`** — a reading worker is told not to change files, but its tools could.
+- **`direct` after a report** — a person who writes to a finished `direct` worker starts it beside another `direct` task.
+- **Copied environments** — a copied tool environment that stores absolute paths, such as a Python virtual environment, still points to the project directory.
+- **Forge enabled later** — enabling the Forge bundle while the application runs leaves two rows for one worktree service until the restart.
 - **Approvals stay in the worker** — the sidebar marks a worker that waits for a tool approval, but a person answers it in the worker's Session, and the main conversation is not told.
 - **Host crash** — a task whose worker was running stays `working` until that Session is opened again; then the main conversation is told that the Turn was interrupted.
 - **Notes have no view** — the client does not list project notes; a person asks the main conversation about them. Notes of a deleted Workspace stay in storage.

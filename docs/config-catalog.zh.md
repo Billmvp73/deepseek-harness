@@ -5257,7 +5257,7 @@ export interface Config {
 
 ```ts config-catalog
 /** Worker composition and text bounds. */
-export interface Config {
+export interface Config extends CarryConfig {
   /** Agent preset of every worker Session. */
   workerPreset: string
   /** Most characters of a worker's reply quoted to the main conversation. */
@@ -5266,6 +5266,14 @@ export interface Config {
   maxNotesChars: number
   /** Most tasks of other conversations a new main conversation is told about. */
   maxEarlierTasks: number
+}
+
+/** Bounds of the files carried into a checkout. */
+export interface CarryConfig {
+  /** Whether ignored files of the project directory are copied at all. */
+  carryIgnoredFiles: boolean
+  /** Largest ignored file copied in full where the filesystem cannot share its blocks. */
+  maxCopiedFileBytes: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-superagent -->

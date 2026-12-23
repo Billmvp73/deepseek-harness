@@ -2988,6 +2988,15 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
     "instructions": {
       "type": "string",
       "description": "Self-contained instructions for the worker."
+    },
+    "files": {
+      "type": "string",
+      "description": "copy (default): the task changes files in its own copy, on its own Git branch, so tasks do not disturb each other; the project directory stays unchanged until the branch is merged. read: the task only looks things up and changes nothing. direct: the task changes the project directory itself, such as merging finished branches; only one such task runs at a time. When no copy is possible, copy becomes direct and no_copy_reason says why.",
+      "enum": [
+        "copy",
+        "direct",
+        "read"
+      ]
     }
   },
   "required": [

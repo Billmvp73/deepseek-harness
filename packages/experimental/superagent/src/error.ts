@@ -4,6 +4,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Failures callers distinguish without parsing a display message. */
 export type SuperagentErrorCode =
+  | 'SUPERAGENT_DIRECTORY_BUSY'
   | 'SUPERAGENT_NESTED_TASK'
   | 'SUPERAGENT_NO_PROJECT'
   | 'SUPERAGENT_NOT_A_WORKER'

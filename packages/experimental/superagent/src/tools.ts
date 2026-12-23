@@ -40,6 +40,10 @@ const TASK_FIELDS = {
   state: { type: 'string', required: true },
   summary: { type: 'string' },
   needs: { type: 'string' },
+  files: { type: 'string' },
+  branch: { type: 'string' },
+  worktree: { type: 'string' },
+  no_copy_reason: { type: 'string' },
   updated_at: { type: 'string', required: true },
 } as const
 
@@ -56,6 +60,9 @@ function view(task: TaskRecord) {
     state: task.state,
     ...(task.summary === undefined ? {} : { summary: task.summary }),
     ...(task.needs === undefined ? {} : { needs: task.needs }),
+    ...(task.files === undefined ? {} : { files: task.files }),
+    ...(task.checkout === undefined ? {} : { branch: task.checkout.branch, worktree: task.checkout.path }),
+    ...(task.checkoutRefusal === undefined ? {} : { no_copy_reason: task.checkoutRefusal }),
     updated_at: new Date(task.updatedAt).toISOString(),
   }
 }
@@ -92,12 +99,13 @@ function registerMainTools(ctx: Context): string[] {
       parameters: {
         title: { type: 'string', required: true, description: 'Short name of the task in the person\'s language.' },
         instructions: { type: 'string', required: true, description: 'Self-contained instructions for the worker.' },
+        files: { type: 'string', enum: ['copy', 'direct', 'read'], description: 'copy (default): the task changes files in its own copy, on its own Git branch, so tasks do not disturb each other; the project directory stays unchanged until the branch is merged. read: the task only looks things up and changes nothing. direct: the task changes the project directory itself, such as merging finished branches; only one such task runs at a time. When no copy is possible, copy becomes direct and no_copy_reason says why.' },
       },
       output: { schema: TASK_SCHEMA, render: (_args, value) => json(value) },
       presentCall: present('task_create'),
       async execute(args, exec) {
         const main = caller(exec.agent, 'task_create')
-        const request = { title: nonBlank('title', args.title).trim(), instructions: nonBlank('instructions', args.instructions) }
+        const request = { title: nonBlank('title', args.title).trim(), instructions: nonBlank('instructions', args.instructions), ...(args.files === undefined ? {} : { files: args.files }) }
         return view(await ctx.superagent.create(main, request, exec.signal))
       },
     }),

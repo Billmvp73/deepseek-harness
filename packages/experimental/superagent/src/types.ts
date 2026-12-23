@@ -16,6 +16,21 @@ export type TaskState = 'working' | 'waiting' | 'ready' | 'failed' | 'stopped'
 /** What a worker may report about its own task. */
 export type TaskReportState = 'progress' | 'ready' | 'blocked' | 'failed'
 
+/**
+ * How a task uses the project's files. `copy`: it changes files in its own checkout. `direct`: it changes the project
+ * directory itself, one such task at a time. `read`: it changes nothing.
+ */
+export type TaskFiles = 'copy' | 'direct' | 'read'
+
+/** Git checkout one task works in. */
+export interface TaskCheckout {
+  /** Directory that corresponds to the project directory. */
+  readonly path: string
+  readonly branch: string
+  /** Commit the branch started from. */
+  readonly baseCommit: string
+}
+
 /** One delegated task and the Session that works on it. */
 export interface TaskRecord {
   readonly id: TaskId
@@ -29,6 +44,12 @@ export interface TaskRecord {
   readonly summary?: string
   /** What the worker needs before it can continue. */
   readonly needs?: string
+  /** Absent on tasks recorded before files were assigned. */
+  readonly files?: TaskFiles
+  /** Present when `files` is `copy`. */
+  readonly checkout?: TaskCheckout
+  /** Why a task that asked for its own checkout works in the project directory instead. */
+  readonly checkoutRefusal?: string
   /** Epoch milliseconds. */
   readonly createdAt: number
   /** Epoch milliseconds of the latest change. */
@@ -58,6 +79,8 @@ export interface TaskReport {
 export interface TaskRequest {
   readonly title: string
   readonly instructions: string
+  /** `copy` by default; becomes `direct` when the project cannot provide a checkout. */
+  readonly files?: TaskFiles
 }
 
 /** Identity of one project note. */

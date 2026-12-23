@@ -11,20 +11,26 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import WorktreeService from '@deepseek-ai/dsh-experimental-worktree'
 import AgentPreset from '@deepseek-ai/dsh-agent-preset'
 import AgentPresetRegistry from '@deepseek-ai/dsh-agent-preset-registry'
 import { bundlePatchPaths, loadOverlayPatches, mountRootInclude } from '@deepseek-ai/dsh-app-boot'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as Persona from '@deepseek-ai/dsh-persona'
+import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
+import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { vi } from 'vitest'
 import { textResponse, toolCallResponse } from '../../../../core/agent-loop/tests/mock-adapter.ts'
@@ -91,6 +97,10 @@ export interface BootOptions {
   readonly root?: string
   /** Services provided before the bundle loads. */
   readonly before?: (ctx: Context) => void | Promise<void>
+  /** Prepares the project directory and mounts the services a Git checkout needs; without it no task gets one. */
+  readonly checkouts?: (workspace: string) => Promise<void>
+  /** Overrides of the bundle's rows. */
+  readonly patch?: Parameters<typeof mountRootInclude>[2]
   /** Whether the main conversation belongs to a Workspace; true by default. */
   readonly attach?: boolean
 }
@@ -141,6 +151,14 @@ export async function boot(script: (request: ModelRequest) => Reply, options: Bo
   await ctx.plugin(WorkspaceRegistry, {})
   await ctx.plugin(TypertRegistry)
   await createSessionTestController(ctx, { cwd: workspace, defaultModelSelection: () => ({ provider: 'mock', model: 'default-model' }) })
+  if (options.checkouts !== undefined) {
+    await options.checkouts(workspace)
+    await ctx.plugin(LocalFileSystem)
+    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.plugin(LocalSandbox)
+    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access' })
+    await ctx.plugin(WorkingDirectoryService)
+  }
   await options.before?.(ctx)
   const bash = {
     name: 'bash-stand-in',
@@ -163,6 +181,7 @@ export async function boot(script: (request: ModelRequest) => Reply, options: Bo
     ['@deepseek-ai/dsh-agent-preset', AgentPreset],
     ['@deepseek-ai/dsh-persona', Persona],
     ['@deepseek-ai/dsh-tool-bash', bash],
+    ...(options.checkouts === undefined ? [] : [['@deepseek-ai/dsh-experimental-worktree', WorktreeService] as const]),
   ])
   ctx.loader.internal = {
     version: 'v2',
@@ -172,7 +191,7 @@ export async function boot(script: (request: ModelRequest) => Reply, options: Bo
   await writeFile(configPath, '[]\n')
   const manifest = JSON.parse(await readFile(join(PACKAGE_DIR, 'package.json'), 'utf8')) as { dsh: { bundle: { patch: string } } }
   const patches = bundlePatchPaths(PACKAGE_DIR, manifest.dsh.bundle).flatMap(file => loadOverlayPatches('superagent spec', file))
-  await mountRootInclude(ctx, configPath, patches)
+  await mountRootInclude(ctx, configPath, [...patches, ...options.patch ?? []])
   await ctx.loader.await()
 
   const id = brandString<SessionId>('main')

@@ -17,7 +17,7 @@ const workers = (worker: (request: ModelRequest) => Reply) => (request: ModelReq
 
 /** Create one task whose worker follows the script, and return it with its Agent. */
 async function task(run: Run) {
-  const record = await run.ctx.superagent.create(run.main, { title: 'Job', instructions: 'Do it.' }, signal())
+  const record = await run.ctx.superagent.create(run.main, { title: 'Job', instructions: 'Do it.', files: 'read' }, signal())
   return { id: record.id, worker: await agentOf(run.ctx, record.sessionId) }
 }
 

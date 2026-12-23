@@ -1,6 +1,7 @@
 /** Model-visible text exchanged between a main conversation and its workers. */
 
 import type { TurnEndReason } from '@deepseek-ai/dsh-session'
+import type { PreparedCheckout } from './checkout.ts'
 import type { TaskRecord, TaskReport, TaskState } from './types.ts'
 
 /**
@@ -21,15 +22,46 @@ function quotePerson(messages: readonly string[]): string {
   return `\n\nThe person's own words from the main conversation, quoted exactly. They may also mention other work, which is not yours:\n${quoted}`
 }
 
+/** Most ignored paths named to a worker. */
+const NAMED_PATHS_MAX = 10
+
+function nameList(paths: readonly string[]): string {
+  const named = paths.slice(0, NAMED_PATHS_MAX).join(', ')
+  return paths.length > NAMED_PATHS_MAX ? `${named}, and ${String(paths.length - NAMED_PATHS_MAX)} more` : named
+}
+
+/**
+ * Tell a worker where it works and what it may change there.
+ * @param task - its task.
+ * @param prepared - its checkout, for a task that has one.
+ * @returns one paragraph.
+ */
+export function workplaceText(task: TaskRecord, prepared: PreparedCheckout | undefined): string {
+  if (prepared !== undefined) {
+    const { checkout, directory, uncommitted, carried, omitted } = prepared
+    return [
+      `You work in your own Git worktree ${checkout.path} on the new branch ${checkout.branch}, which starts at commit ${checkout.baseCommit}. Do not change the project directory ${directory} or other branches.`,
+      ...(uncommitted === 0 ? [] : [`The project directory has ${String(uncommitted)} uncommitted changed or new path(s), which your worktree does not contain. If your task depends on them, report blocked instead of recreating them.`]),
+      ...(carried.length === 0 ? [] : [`Copied from the project directory because Git ignores them: ${nameList(carried)}. Never commit them.`]),
+      ...(omitted.length === 0 ? [] : [`Ignored by Git and not copied: ${nameList(omitted)}. Install or generate what you need.`]),
+      'Commit your finished work on your branch before you report ready. Do not merge or push unless your instructions say so.',
+    ].join(' ')
+  }
+  if (task.files === 'read') return 'You work in the project directory, which other tasks may change meanwhile. Your task is to read: do not change any file. If the work turns out to need changes, say so in your report.'
+  const reason = task.checkoutRefusal === undefined ? '' : ` because you could not get a copy of your own: ${task.checkoutRefusal}`
+  return `You work in the project directory itself${reason}. No other task may change it until you report. Keep changes that are not yours.`
+}
+
 /**
  * Compose the first message of a worker.
  * @param title - task title.
  * @param instructions - what the main conversation asks for.
+ * @param workplace - where it works, from {@link workplaceText}.
  * @param messages - the person's messages to quote.
  * @returns the message text.
  */
-export function dispatchText(title: string, instructions: string, messages: readonly string[]): string {
-  return `The main conversation assigned you this task: ${title}\n\n${instructions}${quotePerson(messages)}\n\nCall task_report when you have a result, need something, or cannot continue.`
+export function dispatchText(title: string, instructions: string, workplace: string, messages: readonly string[]): string {
+  return `The main conversation assigned you this task: ${title}\n\n${instructions}${quotePerson(messages)}\n\n${workplace}\n\nCall task_report when you have a result, need something, or cannot continue.`
 }
 
 /**
@@ -50,7 +82,8 @@ export function followUpText(text: string, messages: readonly string[]): string 
  */
 export function reportText(task: TaskRecord, report: TaskReport): string {
   const needs = report.needs === undefined ? '' : `\n\nNeeded to continue: ${report.needs}`
-  return `Task "${task.title}" (${task.id}) reported ${report.state}.\n\n${report.summary}${needs}`
+  const branch = task.checkout === undefined ? '' : `\n\nIts changes are on branch ${task.checkout.branch}, not in the project directory.`
+  return `Task "${task.title}" (${task.id}) reported ${report.state}.\n\n${report.summary}${needs}${branch}`
 }
 
 /** Task state and account a Turn leaves when its worker reported nothing. */

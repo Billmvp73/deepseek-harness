@@ -170,6 +170,20 @@ describe('optional bundles', () => {
     expect(rows.filter(row => row.name === '@deepseek-ai/dsh-experimental-worktree')).toHaveLength(1)
   })
 
+  it('mounts one worktree service for the superagent bundle, with or without the bundles that also bring it', () => {
+    const name = '@deepseek-ai/dsh-superagent'
+    const forge = '@deepseek-ai/dsh-experimental-forge-bundle'
+    const row = flattenRows(composeEntries([...shipped, bundle(name).patches])).find(entry => entry.name === '@deepseek-ai/dsh-experimental-worktree')
+    const { disabled: { __jsExpr: condition } } = JSON.parse(JSON.stringify(row)) as { disabled: { __jsExpr: string } }
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- evaluates the shipped row's own condition.
+    const disabled = new Function('ctx', `return ${condition}`) as (ctx: object) => boolean
+    const started = (startedBundles: string[]) => disabled({ get: () => ({ startedBundles }) })
+    expect(started([name])).toBe(false)
+    expect(started([name, forge])).toBe(true)
+    expect(started(['@deepseek-ai/dsh-experimental-tool-worktree', name])).toBe(true)
+    expect(disabled({ get: () => undefined })).toBe(false)
+  })
+
   it('keeps the existing tool and panel row overrides addressable in the unified bundle', () => {
     const config = { directory: '.agents/custom-worktrees' }
     const warnings: string[] = []

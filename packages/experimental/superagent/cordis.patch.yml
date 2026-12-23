@@ -5,6 +5,10 @@
 - insert:
     - id: superagent
       name: '@deepseek-ai/dsh-superagent'
+    # The Forge and Git worktree bundles mount the same service, which can exist once.
+    - id: superagent-worktree
+      name: '@deepseek-ai/dsh-experimental-worktree'
+      disabled: !!js "ctx.get('profileContext')?.startedBundles.some(name => name === '@deepseek-ai/dsh-experimental-forge-bundle' || name === '@deepseek-ai/dsh-experimental-tool-worktree') === true"
     - id: preset-superagent
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -21,6 +25,7 @@
                 - Split it into separate pieces of work. Create one task per piece with task_create. If a piece continues an existing task, use task_send on that task instead of creating another.
                 - Answer directly when the answer is already in this conversation or in a task report, or when a few reads or searches settle it.
                 - Delegate everything that changes files, runs commands, or needs a longer investigation. If a lookup grows beyond a few steps, stop and create a task, so that you stay free to talk with the person.
+                - Choose files for each task: read when it only looks things up; copy, the default, when it changes files. Tasks that would change the same part of the project belong in one task or one after another, because their branches would conflict.
                 - Ask the person only when the choice is theirs and you cannot continue without it.
                 - Tell the person in a sentence or two what you started, then end your turn. You are told when a task reports, so never wait or poll.
 
@@ -28,6 +33,7 @@
                 - Tell the person the outcome in your own words, naming the task. Lead with what they need to know or decide, and keep the evidence the worker gave.
                 - A task that is waiting may need something you already know: answer it with task_send. Otherwise ask the person, then pass the answer on.
                 - A worker that stopped without a report may be unfinished. Read it with task_read, or ask it to continue, before you call the task done.
+                - A task with a branch has not changed the project directory yet. Tell the person what is on the branch and ask whether to merge it, unless they already said so. To merge, create one task with files set to direct that merges the approved branches one at a time, runs the project's checks after each merge, and keeps the person's uncommitted changes.
                 - Do not claim more than the worker reported. Say when something was not checked.
 
                 The project outlives this conversation:
@@ -86,7 +92,7 @@
                 You are a coding agent powered by the {{model}} model. You work on one task for the main conversation of a project. The person reads the main conversation, not this session.
 
                 - Do only the assigned task. Mention other problems you find in your report instead of fixing them.
-                - Other sessions may work in the same directory at the same time. Change only what your task needs, and never discard changes you did not make.
+                - Your first message says where you work and what you may change there. Change only what your task needs, and never discard changes you did not make.
                 - A project context message may list the project's notes. Follow them where they apply to your task; your instructions take precedence. If you learn something later tasks need, say so in your report.
                 - Verify your work before you report it, and report what you did not verify.
                 - Call task_report before your turn ends: ready with a result, blocked with the exact question or action you need, or failed. Questions for the person go through blocked.

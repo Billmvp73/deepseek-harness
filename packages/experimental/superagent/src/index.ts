@@ -19,10 +19,11 @@ import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import { checkoutRefusal, checkoutSource, prepareCheckout, type CarryConfig, type PreparedCheckout } from './checkout.ts'
 import { superagentDomain } from './domain.ts'
 import { SuperagentError } from './error.ts'
 import { exchangeProjection, type ExchangeState } from './exchange.ts'
-import { boundTail, dispatchText, followUpText, reportText, unreportedOutcome, unreportedText } from './messages.ts'
+import { boundTail, dispatchText, followUpText, reportText, unreportedOutcome, unreportedText, workplaceText } from './messages.ts'
 import { ProjectNotes } from './notes.ts'
 import { projectContextProjection, type ProjectContextState } from './project-context.ts'
 import type {
@@ -33,7 +34,7 @@ import type {
 export { SuperagentError, type SuperagentErrorCode } from './error.ts'
 export type {
   DueProjectContext, NoteId, ProjectContext, ProjectNote, SuperagentView,
-  TaskDetail, TaskId, TaskPlacement, TaskRecord, TaskReport, TaskReportState, TaskRequest,
+  TaskCheckout, TaskDetail, TaskFiles, TaskId, TaskPlacement, TaskRecord, TaskReport, TaskReportState, TaskRequest,
   TaskScope, TaskState,
 } from './types.ts'
 
@@ -59,7 +60,7 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 
 /** Worker composition and text bounds. */
-export interface Config {
+export interface Config extends CarryConfig {
   /** Agent preset of every worker Session. */
   workerPreset: string
   /** Most characters of a worker's reply quoted to the main conversation. */
@@ -94,6 +95,10 @@ export default class Superagent extends TypertRemoteService {
       .description('Most characters all notes of one project may have together.'),
     maxEarlierTasks: Schema.natural().default(10)
       .description('Most tasks of other conversations a new main conversation is told about.'),
+    carryIgnoredFiles: Schema.boolean().default(true)
+      .description('Copy files that Git ignores, such as installed dependencies, into the checkout of a new task.'),
+    maxCopiedFileBytes: Schema.natural().default(1048576)
+      .description('Largest ignored file copied where the filesystem cannot share its blocks; directories are then left out.'),
   })
 
   private readonly owner: Context
@@ -101,6 +106,8 @@ export default class Superagent extends TypertRemoteService {
   private readonly byWorker = new Map<SessionId, TaskId>()
   /** Workers whose current Turn already sent a report that needs attention. */
   private readonly reported = new Set<SessionId>()
+  /** Projects in which a task that will change the project directory is being created. */
+  private readonly directoryClaims = new Set<string>()
   private readonly deliveries = new Set<Promise<void>>()
   private readonly listeners = new Set<() => void>()
   private view: SuperagentView = { tasks: [] }
@@ -176,35 +183,65 @@ export default class Superagent extends TypertRemoteService {
   /**
    * Create a Session for one task and send it the instructions together with the person's messages of the caller's
    * current Turn. The Session joins the caller's Workspace and starts with its model and permission preset.
+   * A task that changes files gets its own Git branch and checkout. Where the project cannot provide one, the task works
+   * in the project directory, and only one such task runs at a time.
    * A failure after the Session was created leaves that Session without instructions.
    * @param main - Agent of the main conversation.
    * @param request - task title and instructions.
    * @param signal - cancellation observed until the task is recorded.
    * @returns the recorded task.
-   * @throws SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker.
+   * @throws SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker, or `SUPERAGENT_DIRECTORY_BUSY`
+   *   when the task would change the project directory while another task does.
    */
   async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord> {
     if (this.byWorker.has(main.id)) {
       throw new SuperagentError('a worker cannot create tasks; report to the main conversation instead', 'SUPERAGENT_NESTED_TASK')
     }
     const quoted = this.exchange.stateOf(main.session).personMessages
-    const worker = await this.createWorker(main, request.title, signal)
-    const now = Date.now()
-    const task: TaskRecord = {
-      id: brandString<TaskId>(`task-${randomUUID().slice(0, 8)}`),
-      mainSessionId: main.id,
-      sessionId: worker.id,
-      title: request.title,
-      state: 'working',
-      createdAt: now,
-      updatedAt: now,
+    const source = checkoutSource(this.owner, this.projectOf(main.id)?.path ?? main.session.header.cwd)
+    let files = request.files ?? 'copy'
+    let refusal: string | undefined
+    if (files === 'copy') {
+      refusal = source === undefined ? 'the Git worktree service is not available' : await checkoutRefusal(source, signal)
+      if (refusal !== undefined) files = 'direct'
     }
-    await this.domain.table('tasks').put(task.id, task)
-    this.tasks.set(task.id, task)
-    this.byWorker.set(worker.id, task.id)
-    this.publish()
-    this.post(worker, task, 'assigned', dispatchText(request.title, request.instructions, quoted))
-    return task
+    let claim: Disposable | undefined
+    try {
+      if (files === 'direct') claim = this.claimDirectory(main, refusal)
+      const id = brandString<TaskId>(`task-${randomUUID().slice(0, 8)}`)
+      const worker = await this.createWorker(main, request.title, signal)
+      let prepared: PreparedCheckout | undefined
+      if (files === 'copy' && source !== undefined) {
+        const result = await prepareCheckout(source, worker, id, this.config, signal)
+        if ('prepared' in result) prepared = result.prepared
+        else {
+          refusal = result.refused
+          files = 'direct'
+          claim = this.claimDirectory(main, refusal)
+        }
+      }
+      const now = Date.now()
+      const task: TaskRecord = {
+        id,
+        mainSessionId: main.id,
+        sessionId: worker.id,
+        title: request.title,
+        state: 'working',
+        files,
+        ...(prepared === undefined ? {} : { checkout: prepared.checkout }),
+        ...(refusal === undefined ? {} : { checkoutRefusal: refusal }),
+        createdAt: now,
+        updatedAt: now,
+      }
+      await this.domain.table('tasks').put(task.id, task)
+      this.tasks.set(task.id, task)
+      this.byWorker.set(worker.id, task.id)
+      this.publish()
+      this.post(worker, task, 'assigned', dispatchText(request.title, request.instructions, workplaceText(task, prepared), quoted))
+      return task
+    } finally {
+      claim?.[Symbol.dispose]()
+    }
   }
 
   /**
@@ -215,7 +252,8 @@ export default class Superagent extends TypertRemoteService {
    * @param text - what to tell the worker.
    * @param signal - cancellation observed until the message is queued.
    * @returns the updated task.
-   * @throws SuperagentError when the task is unknown to the caller, stopped, or its Session is archived.
+   * @throws SuperagentError when the task is unknown to the caller, stopped, its Session is archived, or it changes the
+   *   project directory while another task does.
    */
   async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord> {
     const active = (): TaskRecord => {
@@ -227,7 +265,9 @@ export default class Superagent extends TypertRemoteService {
     const worker = await this.resolve(active().sessionId)
     signal.throwIfAborted()
     // Restoring the Session takes time in which the task can be stopped.
-    const updated = this.update(active(), { state: 'working', mainSessionId: main.id })
+    const task = active()
+    if (task.files === 'direct') this.claimDirectory(main, task.checkoutRefusal, task.id)[Symbol.dispose]()
+    const updated = this.update(task, { state: 'working', mainSessionId: main.id })
     this.post(worker, updated, 'message', followUpText(text, quoted))
     return updated
   }
@@ -371,6 +411,23 @@ export default class Superagent extends TypertRemoteService {
     const project = this.projectOf(main.id)
     if (project !== undefined) return project.id
     throw new SuperagentError('this conversation belongs to no Workspace, so it cannot keep project notes', 'SUPERAGENT_NO_PROJECT')
+  }
+
+  /**
+   * Reserve the project directory for one task that changes it.
+   * @returns the reservation, needed until the task is recorded.
+   */
+  private claimDirectory(main: Agent, refusal: string | undefined, except?: TaskId): Disposable {
+    const project = this.projectOf(main.id)?.id ?? main.id
+    const holder = this.list(main, 'project')
+      .find(task => task.id !== except && task.files === 'direct' && (task.state === 'working' || task.state === 'waiting'))
+    if (holder !== undefined || this.directoryClaims.has(project)) {
+      const who = holder === undefined ? 'another new task' : `task "${holder.title}" (${holder.id}, ${holder.state})`
+      const why = refusal === undefined ? '' : ` A separate copy is not possible: ${refusal}.`
+      throw new SuperagentError(`${who} is changing the project directory, and only one task may do that at a time.${why} Try again after it reports ready, or stop it.`, 'SUPERAGENT_DIRECTORY_BUSY')
+    }
+    this.directoryClaims.add(project)
+    return { [Symbol.dispose]: () => { this.directoryClaims.delete(project) } }
   }
 
   /** The caller's Workspace, or its directory when it belongs to none. */

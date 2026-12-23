@@ -1684,12 +1684,15 @@ Service behind `ctx.superagent` and the `superagent` Remote namespace.
 /**
  * Create a Session for one task and send it the instructions together with the person's messages of the caller's
  * current Turn. The Session joins the caller's Workspace and starts with its model and permission preset.
+ * A task that changes files gets its own Git branch and checkout. Where the project cannot provide one, the task works
+ * in the project directory, and only one such task runs at a time.
  * A failure after the Session was created leaves that Session without instructions.
  * @param main - Agent of the main conversation.
  * @param request - task title and instructions.
  * @param signal - cancellation observed until the task is recorded.
  * @returns the recorded task.
- * @throws SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker.
+ * @throws SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker, or `SUPERAGENT_DIRECTORY_BUSY`
+ *   when the task would change the project directory while another task does.
  */
 async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord>
 
@@ -1701,7 +1704,8 @@ async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<Ta
  * @param text - what to tell the worker.
  * @param signal - cancellation observed until the message is queued.
  * @returns the updated task.
- * @throws SuperagentError when the task is unknown to the caller, stopped, or its Session is archived.
+ * @throws SuperagentError when the task is unknown to the caller, stopped, its Session is archived, or it changes the
+ *   project directory while another task does.
  */
 async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord>
 

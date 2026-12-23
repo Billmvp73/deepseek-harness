@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-让一个项目只有一个对话入口。主对话直接回答小问题，把较大的请求拆成任务，为每个任务启动一个独立 Session，再把各自的结果带回来，人不必逐个打开 Session 就能跟进整个项目。Host 记录每个任务，并在执行 Session 未汇报就停下时通知主对话。项目笔记会延续到之后的每个对话。
+让一个项目只有一个对话入口。主对话直接回答小问题，把较大的请求拆成任务，为每个任务启动一个独立 Session，让它们的改动互不干扰，再把各自的结果带回来，人不必逐个打开 Session 就能跟进整个项目。Host 记录每个任务，并在执行 Session 未汇报就停下时通知主对话。项目笔记会延续到之后的每个对话。
 
 ## 目录
 
@@ -38,9 +38,21 @@ kind: "package-bundle"
 
 任务处于五种状态之一：`working`、`waiting`（需要答复，或未汇报就停下）、`ready`（已有结果）、`failed` 或 `stopped`。给 `waiting`、`ready` 或 `failed` 的任务发消息会让它回到 `working`；`stopped` 的任务不再接收消息。
 
+每个任务都会说明如何使用项目文件，由主对话选择：
+
+| 文件 | 执行 Session 的做法 |
+|---|---|
+| `copy`（默认） | 在自己的 Git 工作树中修改文件，位于以任务命名的新分支。分支合并之前，项目目录保持不变。 |
+| `read` | 在项目目录中查资料，不修改任何内容。 |
+| `direct` | 直接修改项目目录，例如合并已完成的分支。同一时间只能有一个未完成的此类任务。 |
+
+工作树从最新的提交开始。执行 Session 会得知项目目录中有多少未提交的路径不在工作树里。在文件系统允许副本共享数据块时（macOS 的 APFS，Linux 的 Btrfs 或 XFS），Git 忽略的文件（例如 `node_modules` 或 `.env`）会复制到工作树。在其他文件系统上只复制不超过 `maxCopiedFileBytes` 的单个文件，并告知执行 Session 需要安装什么。如果复制来的文件在工作树中不会被忽略，它会被删除，以免被误提交。
+
+无法创建工作树时，例如项目不是 Git 仓库或还没有提交，`copy` 任务会变成 `direct`；在它汇报之前，另一个需要 `direct` 的任务会被拒绝。主对话只在人同意之后，通过一个 `direct` 任务合并分支。归档执行 Session 时，如果工作树中没有未提交的内容，工作树会被移除；分支保留。
+
 主对话保存**项目笔记**：人说出长期有效的决定、偏好与事实，或要求记住某事时，它会记下来。一个项目就是一个 Workspace。每个新的主对话开始时都会得到全部笔记，以及该项目其他对话的最新任务；每个执行 Session 开始时也会得到笔记。因此人可以开始新对话而不必重复说明。要查看、修改或删除笔记，请告诉主对话。给早先对话的任务发消息会把它移到当前对话，之后由当前对话接收汇报。
 
-服务接受四项设置：
+服务接受六项设置：
 
 ```yaml
 - id: superagent
@@ -49,9 +61,11 @@ kind: "package-bundle"
     maxQuotedChars: 4000
     maxNotesChars: 12000
     maxEarlierTasks: 10
+    carryIgnoredFiles: true
+    maxCopiedFileBytes: 1048576
 ```
 
-`workerPreset` 指定新执行 Session 的 Agent 预设。该预设必须以 `role: worker` 挂载 `@deepseek-ai/dsh-superagent/tools`，否则执行 Session 没有 `task_report`。`maxQuotedChars` 限制向主对话引用执行 Session 回复的长度。`maxNotesChars` 限制同一项目全部笔记的总长度；超出的笔记会被拒绝。`maxEarlierTasks` 限制告知新对话的其他对话任务数量。
+`workerPreset` 指定新执行 Session 的 Agent 预设。该预设必须以 `role: worker` 挂载 `@deepseek-ai/dsh-superagent/tools`，否则执行 Session 没有 `task_report`。`maxQuotedChars` 限制向主对话引用执行 Session 回复的长度。`maxNotesChars` 限制同一项目全部笔记的总长度；超出的笔记会被拒绝。`maxEarlierTasks` 限制告知新对话的其他对话任务数量。`carryIgnoredFiles: false` 表示不把任何被忽略的文件复制到工作树。
 
 要改变主对话可用的工具，请复制该预设，并在其 `@deepseek-ai/dsh-superagent/tools` 行设置 `allowedTools`。该插件在 Agent 预设之外会加载失败，因为在那里它的限制会影响所有 Agent。
 
@@ -63,12 +77,14 @@ kind: "package-bundle"
 <details>
 <summary>实现细节——点击展开</summary>
 
-[`src/index.ts`](src/index.ts) 拥有 `ctx.superagent`。它通过 Session 控制器创建执行 Session，在 `superagent` 存储域中为每个任务保存一条记录，并用 `Agent.steer` 投递消息；空闲的接收方会因此开始一个 Turn。[`src/exchange.ts`](src/exchange.ts) 从 Session 日志投影出当前 Turn 中人的消息与 Agent 的最新回复。[`src/notes.ts`](src/notes.ts) 存储项目笔记，[`src/project-context.ts`](src/project-context.ts) 把它们加入 Session 的历史。[`src/tools.ts`](src/tools.ts) 注册单个角色的工具；对主对话，它还会在 `tools/pre-execute` 中拒绝其他工具，并对模型隐藏它们。[`src/client/mount.ts`](src/client/mount.ts) 跟随 `superagent` Remote 任务归属流，并交给 [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.zh.md#nested-sessions)。[`cordis.patch.yml`](cordis.patch.yml) 包含两个预设。
+[`src/index.ts`](src/index.ts) 拥有 `ctx.superagent`。它通过 Session 控制器创建执行 Session，在 `superagent` 存储域中为每个任务保存一条记录，并用 `Agent.steer` 投递消息；空闲的接收方会因此开始一个 Turn。[`src/exchange.ts`](src/exchange.ts) 从 Session 日志投影出当前 Turn 中人的消息与 Agent 的最新回复。[`src/checkout.ts`](src/checkout.ts) 通过 [`ctx.worktrees`](../worktree/README.zh.md) 创建工作树，并把被忽略的文件复制进去。[`src/notes.ts`](src/notes.ts) 存储项目笔记，[`src/project-context.ts`](src/project-context.ts) 把它们加入 Session 的历史。[`src/tools.ts`](src/tools.ts) 注册单个角色的工具；对主对话，它还会在 `tools/pre-execute` 中拒绝其他工具，并对模型隐藏它们。[`src/client/mount.ts`](src/client/mount.ts) 跟随 `superagent` Remote 任务归属流，并交给 [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.zh.md#nested-sessions)。[`cordis.patch.yml`](cordis.patch.yml) 包含两个预设与工作树服务；Forge 或 Git 工作树组合包提供该服务时，这一行保持停用。
 
 - 任务属于一个主对话，最初是创建它的那个。同一 Workspace 的主对话可以读取和停止它，`task_send` 会把它移给发送方。其他 Session 不能访问它，执行 Session 也不能创建任务。
 - 项目笔记在 `superagent_notes` 存储域中按 Workspace 各存一条记录。修改逐个执行，并在工具返回前保存。
 - 当前 Turn 中人的消息由程序附上，而不是由模型转述，因此执行 Session 总能收到原话。
 - 执行 Session 的 Turn 结束却没有需要关注的汇报时，Host 会把它最后的文字与 Turn 的结束方式发给主对话。因 Host 关闭而结束的 Turn 不发送消息。
+- 工作树在执行 Session 创建之后、收到指令之前创建，因此执行 Session 不会误在项目目录中操作。带错误码的失败会让任务变成 `direct`；其他失败会传给调用方。
+- 从 `direct` 任务的 Session 创建之前，到它的记录保存为止，项目目录都为它保留，因此同时创建的两个任务不会都占用项目目录。
 - 新执行 Session 收到指令之前，任务记录已经保存。之后的状态变化在后台按顺序保存；保存失败会记录日志，内存中的状态保留。
 
 不发布运行时不变量伴随包：任务归属与状态变化都由持有记录的单个服务决定。
@@ -93,7 +109,7 @@ kind: "package-bundle"
 
 #### 模型看到的内容
 
-主对话看到 [`cordis.patch.yml`](cordis.patch.yml) 中的人设，以及[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-superagent)中的工具。执行 Session 的汇报以用户角色消息送达；`blocked` 会追加 `Needed to continue: <needs>`。未汇报就停下的执行 Session 会产生 `Task "<title>" (<task id>) stopped working without calling task_report.`、一句说明 Turn 如何结束的话，以及它最后的文字。在首个请求、压缩后的首个请求，以及其他对话修改笔记后的下一个请求中，人的消息之后会跟一条项目背景消息；没有笔记也没有早先任务的项目不会添加任何内容。
+主对话看到 [`cordis.patch.yml`](cordis.patch.yml) 中的人设，以及[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-superagent)中的工具。执行 Session 的汇报以用户角色消息送达；`blocked` 会追加 `Needed to continue: <needs>`。有自己分支的任务，其汇报末尾会写明分支。未汇报就停下的执行 Session 会产生 `Task "<title>" (<task id>) stopped working without calling task_report.`、一句说明 Turn 如何结束的话，以及它最后的文字。在首个请求、压缩后的首个请求，以及其他对话修改笔记后的下一个请求中，人的消息之后会跟一条项目背景消息；没有笔记也没有早先任务的项目不会添加任何内容。
 
 ##### 汇报消息
 
@@ -127,7 +143,7 @@ Latest tasks of other conversations in this project. Use task_read for details, 
 
 #### 模型看到的内容
 
-执行 Session 看到自己的人设、预设中的工具与 `task_report`。它的第一条消息写明任务、给出指令、用 `<person_message>` 元素引用该 Turn 中人的消息，并要求汇报。附件只注明类型，不转发。项目有笔记时，随后还有一条不含任务列表的项目背景消息。
+执行 Session 看到自己的人设、预设中的工具与 `task_report`。它的第一条消息写明任务、给出指令、用 `<person_message>` 元素引用该 Turn 中人的消息，说明在哪里工作、可以修改什么，并要求汇报。附件只注明类型，不转发。项目有笔记时，随后还有一条不含任务列表的项目背景消息。
 
 #### Token 影响
 
@@ -141,7 +157,11 @@ Latest tasks of other conversations in this project. Use task_read for details, 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **共用目录**——同一主对话的执行 Session 在同一目录工作，可能修改同一文件。尚未接入工作树隔离。
+- **冲突在合并时才出现**——两个分支修改了相同的行，只有在合并时才会冲突；此前没有提醒。
+- **`read` 不强制**——执行 Session 被告知不要修改文件，但它的工具仍可以修改。
+- **汇报之后的 `direct`**——人给已完成的 `direct` 执行 Session 发消息，会让它与另一个 `direct` 任务同时运行。
+- **复制的环境**——保存绝对路径的工具环境（例如 Python 虚拟环境）复制后仍指向项目目录。
+- **之后启用 Forge**——在应用运行时启用 Forge 组合包，重启之前同一个工作树服务会有两行。
 - **审批留在执行 Session**——侧边栏会标出等待工具审批的执行 Session，但人要在该 Session 中答复，主对话不会得知。
 - **Host 崩溃**——执行中的任务会保持 `working`，直到该 Session 再次打开；届时主对话会得知 Turn 被中断。
 - **笔记没有界面**——客户端不列出项目笔记；人向主对话询问。已删除 Workspace 的笔记会留在存储中。

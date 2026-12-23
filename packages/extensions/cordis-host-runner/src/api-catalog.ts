@@ -5562,17 +5562,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord>',
-        description: 'Create a Session for one task and send it the instructions together with the person\'s messages of the caller\'s current Turn. The Session joins the caller\'s Workspace and starts with its model and permission preset. A failure after the Session was created leaves that Session without instructions.',
+        description: 'Create a Session for one task and send it the instructions together with the person\'s messages of the caller\'s current Turn. The Session joins the caller\'s Workspace and starts with its model and permission preset. A task that changes files gets its own Git branch and checkout. Where the project cannot provide one, the task works in the project directory, and only one such task runs at a time. A failure after the Session was created leaves that Session without instructions.',
         parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'request', description: 'task title and instructions.' }, { name: 'signal', description: 'cancellation observed until the task is recorded.' }],
         returns: 'the recorded task.',
-        throws: ['SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker.'],
+        throws: ['SuperagentError `SUPERAGENT_NESTED_TASK` when the caller is itself a worker, or `SUPERAGENT_DIRECTORY_BUSY` when the task would change the project directory while another task does.'],
       },
       {
         signature: 'async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord>',
         description: 'Send a worker a later message together with the person\'s messages of the caller\'s current Turn. A task of another conversation in the same Workspace moves to the caller, which receives its later reports.',
         parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'task of its Workspace.' }, { name: 'text', description: 'what to tell the worker.' }, { name: 'signal', description: 'cancellation observed until the message is queued.' }],
         returns: 'the updated task.',
-        throws: ['SuperagentError when the task is unknown to the caller, stopped, or its Session is archived.'],
+        throws: ['SuperagentError when the task is unknown to the caller, stopped, its Session is archived, or it changes the project directory while another task does.'],
       },
       {
         signature: 'list(main: Agent, scope: TaskScope = \'conversation\'): TaskRecord[]',
@@ -13515,8 +13515,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'TaskCheckout',
+    declaration: 'export interface TaskCheckout {\n    readonly path: string;\n    readonly branch: string;\n    readonly baseCommit: string;\n}',
+  },
+  {
     name: 'TaskDetail',
     declaration: 'export interface TaskDetail {\n    readonly task: TaskRecord;\n    readonly running: boolean;\n    readonly latestReply?: string;\n}',
+  },
+  {
+    name: 'TaskFiles',
+    declaration: 'export type TaskFiles = \'copy\' | \'direct\' | \'read\';',
   },
   {
     name: 'TaskId',
@@ -13528,7 +13536,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TaskRecord',
-    declaration: 'export interface TaskRecord {\n    readonly id: TaskId;\n    readonly mainSessionId: SessionId;\n    readonly sessionId: SessionId;\n    readonly title: string;\n    readonly state: TaskState;\n    readonly summary?: string;\n    readonly needs?: string;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+    declaration: 'export interface TaskRecord {\n    readonly id: TaskId;\n    readonly mainSessionId: SessionId;\n    readonly sessionId: SessionId;\n    readonly title: string;\n    readonly state: TaskState;\n    readonly summary?: string;\n    readonly needs?: string;\n    readonly files?: TaskFiles;\n    readonly checkout?: TaskCheckout;\n    readonly checkoutRefusal?: string;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
   },
   {
     name: 'TaskReport',
@@ -13540,7 +13548,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TaskRequest',
-    declaration: 'export interface TaskRequest {\n    readonly title: string;\n    readonly instructions: string;\n}',
+    declaration: 'export interface TaskRequest {\n    readonly title: string;\n    readonly instructions: string;\n    readonly files?: TaskFiles;\n}',
   },
   {
     name: 'TaskScope',
