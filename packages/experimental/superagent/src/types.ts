@@ -60,6 +60,33 @@ export interface TaskRequest {
   readonly instructions: string
 }
 
+/** Identity of one project note. */
+export type NoteId = Branded<'SuperagentNoteId'>
+
+/** One lasting fact, decision, or preference of a project. */
+export interface ProjectNote {
+  readonly id: NoteId
+  readonly text: string
+  /** Epoch milliseconds of the latest change. */
+  readonly updatedAt: number
+}
+
+/** What a conversation should know about its project besides its own history. */
+export interface ProjectContext {
+  readonly notes: readonly ProjectNote[]
+  /** Latest tasks of other main conversations that were not stopped, most recently changed first. */
+  readonly earlierTasks: readonly TaskRecord[]
+}
+
+/** Project context that a Session's history lacks. */
+export interface DueProjectContext extends ProjectContext {
+  /** Whether the history holds no project context at all, so an empty one needs no mention. */
+  readonly first: boolean
+}
+
+/** Tasks a list covers: those of the calling conversation, or those of every conversation in its Workspace. */
+export type TaskScope = 'conversation' | 'project'
+
 /** One task with the current activity of its Session. */
 export interface TaskDetail {
   readonly task: TaskRecord

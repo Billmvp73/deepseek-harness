@@ -5569,28 +5569,48 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord>',
-        description: 'Send a worker a later message together with the person\'s messages of the caller\'s current Turn.',
-        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'one of its tasks.' }, { name: 'text', description: 'what to tell the worker.' }, { name: 'signal', description: 'cancellation observed until the message is queued.' }],
+        description: 'Send a worker a later message together with the person\'s messages of the caller\'s current Turn. A task of another conversation in the same Workspace moves to the caller, which receives its later reports.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'task of its Workspace.' }, { name: 'text', description: 'what to tell the worker.' }, { name: 'signal', description: 'cancellation observed until the message is queued.' }],
         returns: 'the updated task.',
         throws: ['SuperagentError when the task is unknown to the caller, stopped, or its Session is archived.'],
       },
       {
-        signature: 'list(main: Agent): TaskRecord[]',
-        description: 'List the tasks of one main conversation.',
-        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }],
-        returns: 'its tasks, oldest first.',
+        signature: 'list(main: Agent, scope: TaskScope = \'conversation\'): TaskRecord[]',
+        description: 'List tasks.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'scope', description: 'its own tasks, or every task of its Workspace.' }],
+        returns: 'the tasks, oldest first.',
+      },
+      {
+        signature: 'saveNote(main: Agent, text: string, replaces?: string): Promise<ProjectNote>',
+        description: 'Add a note to the caller\'s project, or replace one.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'text', description: 'complete text of the note.' }, { name: 'replaces', description: 'note to replace.' }],
+        returns: 'the stored note.',
+        throws: ['SuperagentError when the caller belongs to no Workspace, the note is unknown, or the notes are full.'],
+      },
+      {
+        signature: 'deleteNote(main: Agent, noteId: string): Promise<ProjectNote>',
+        description: 'Delete a note of the caller\'s project.',
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'noteId', description: 'note to delete.' }],
+        returns: 'the deleted note.',
+        throws: ['SuperagentError when the caller belongs to no Workspace or the note is unknown.'],
+      },
+      {
+        signature: 'dueProjectContext(agent: Agent): DueProjectContext | undefined',
+        description: 'Read the project context that an Agent\'s history lacks.',
+        parameters: [{ name: 'agent', description: 'main conversation or worker.' }],
+        returns: 'the current context, or undefined when the history is up to date or the Session belongs to no Workspace.',
       },
       {
         signature: 'async read(main: Agent, taskId: string): Promise<TaskDetail>',
         description: 'Read one task and the latest reply of its worker.',
-        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'one of its tasks.' }],
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'task of its Workspace.' }],
         returns: 'the task, whether its worker runs, and the worker\'s latest reply.',
         throws: ['SuperagentError when the task is unknown to the caller or its Session is archived.'],
       },
       {
         signature: 'stop(main: Agent, taskId: string): TaskRecord',
         description: 'End a task and cancel its worker\'s running Turn. The Session and its files stay.',
-        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'one of its tasks.' }],
+        parameters: [{ name: 'main', description: 'Agent of the main conversation.' }, { name: 'taskId', description: 'task of its Workspace.' }],
         returns: 'the stopped task.',
         throws: ['SuperagentError when the task is unknown to the caller.'],
       },
@@ -8939,6 +8959,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type DshEnvironmentKey = `${typeof DSH_ENV_PREFIX}${string}`;',
   },
   {
+    name: 'DueProjectContext',
+    declaration: 'export interface DueProjectContext extends ProjectContext {\n    readonly first: boolean;\n}',
+  },
+  {
     name: 'DynamicCordisPackage',
     declaration: 'export interface DynamicCordisPackage {\n    pluginId: CordisDynamicPluginId;\n    packageId: CordisDynamicPackageId;\n    pluginRunId: CordisDynamicPluginRunId;\n    name: string;\n}',
   },
@@ -10947,6 +10971,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface NormalRetryPolicyConfig {\n    mode: \'normal\';\n    maxRetries?: number;\n    retryableCodes?: string[];\n    backoff?: BackoffConfig;\n}',
   },
   {
+    name: 'NoteId',
+    declaration: 'export type NoteId = Branded<\'SuperagentNoteId\'>;',
+  },
+  {
     name: 'NpmFileSource',
     declaration: 'export type NpmFileSource = \'jsdelivr\' | \'unpkg\' | \'npmmirror\';',
   },
@@ -11395,6 +11423,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProfileReconciliation {\n    warnings: string[];\n    pending: PendingModule[];\n    restartReason?: \'module-comparison\' | \'package-moved\';\n}',
   },
   {
+    name: 'ProjectContext',
+    declaration: 'export interface ProjectContext {\n    readonly notes: readonly ProjectNote[];\n    readonly earlierTasks: readonly TaskRecord[];\n}',
+  },
+  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
   },
@@ -11421,6 +11453,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectionStateMeta',
     declaration: 'export interface ProjectionStateMeta {\n    seq: SessionSeqCursor;\n    stateVersion: number;\n    registered: boolean;\n    error: boolean;\n}',
+  },
+  {
+    name: 'ProjectNote',
+    declaration: 'export interface ProjectNote {\n    readonly id: NoteId;\n    readonly text: string;\n    readonly updatedAt: number;\n}',
   },
   {
     name: 'PromptAssembly',
@@ -13505,6 +13541,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TaskRequest',
     declaration: 'export interface TaskRequest {\n    readonly title: string;\n    readonly instructions: string;\n}',
+  },
+  {
+    name: 'TaskScope',
+    declaration: 'export type TaskScope = \'conversation\' | \'project\';',
   },
   {
     name: 'TaskState',

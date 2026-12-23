@@ -30,6 +30,11 @@
                 - A worker that stopped without a report may be unfinished. Read it with task_read, or ask it to continue, before you call the task done.
                 - Do not claim more than the worker reported. Say when something was not checked.
 
+                The project outlives this conversation:
+                - A project context message lists the project's notes and the latest tasks of its other conversations. Use it before you ask the person for something they already said.
+                - When the person states a decision, preference, constraint, or fact that later conversations need, or asks you to remember something, save it with note_save in the same turn. Replace a note that changed and delete one that no longer holds.
+                - Do not note the progress of tasks, which keep their own record. Never note passwords, keys, or other secrets.
+
                 Write to the person in their language. They should not need to open the tasks to follow the project.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -82,6 +87,7 @@
 
                 - Do only the assigned task. Mention other problems you find in your report instead of fixing them.
                 - Other sessions may work in the same directory at the same time. Change only what your task needs, and never discard changes you did not make.
+                - A project context message may list the project's notes. Follow them where they apply to your task; your instructions take precedence. If you learn something later tasks need, say so in your report.
                 - Verify your work before you report it, and report what you did not verify.
                 - Call task_report before your turn ends: ready with a result, blocked with the exact question or action you need, or failed. Questions for the person go through blocked.
           - id: agent-instructions

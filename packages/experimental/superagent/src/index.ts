@@ -18,18 +18,23 @@ import type {} from '@deepseek-ai/dsh-session-title'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { superagentDomain } from './domain.ts'
 import { SuperagentError } from './error.ts'
 import { exchangeProjection, type ExchangeState } from './exchange.ts'
 import { boundTail, dispatchText, followUpText, reportText, unreportedOutcome, unreportedText } from './messages.ts'
+import { ProjectNotes } from './notes.ts'
+import { projectContextProjection, type ProjectContextState } from './project-context.ts'
 import type {
-  SuperagentView, TaskDetail, TaskId, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState,
+  DueProjectContext, ProjectNote, SuperagentView, TaskDetail, TaskId, TaskRecord, TaskReport, TaskReportState, TaskRequest,
+  TaskScope, TaskState,
 } from './types.ts'
 
 export { SuperagentError, type SuperagentErrorCode } from './error.ts'
 export type {
-  SuperagentView, TaskDetail, TaskId, TaskPlacement, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState,
+  DueProjectContext, NoteId, ProjectContext, ProjectNote, SuperagentView,
+  TaskDetail, TaskId, TaskPlacement, TaskRecord, TaskReport, TaskReportState, TaskRequest,
+  TaskScope, TaskState,
 } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -59,6 +64,10 @@ export interface Config {
   workerPreset: string
   /** Most characters of a worker's reply quoted to the main conversation. */
   maxQuotedChars: number
+  /** Most characters all notes of one project may have together. */
+  maxNotesChars: number
+  /** Most tasks of other conversations a new main conversation is told about. */
+  maxEarlierTasks: number
 }
 
 /** Most characters of a task title in the one-line summary recorded with each message. */
@@ -81,6 +90,10 @@ export default class Superagent extends TypertRemoteService {
       .description('Agent preset of every worker Session.'),
     maxQuotedChars: Schema.natural().min(1).default(4000)
       .description('Most characters of a worker\'s reply quoted to the main conversation.'),
+    maxNotesChars: Schema.natural().min(1).default(12000)
+      .description('Most characters all notes of one project may have together.'),
+    maxEarlierTasks: Schema.natural().default(10)
+      .description('Most tasks of other conversations a new main conversation is told about.'),
   })
 
   private readonly owner: Context
@@ -95,6 +108,8 @@ export default class Superagent extends TypertRemoteService {
   private stopping = false
   private domain!: Domain<typeof superagentDomain>
   private exchange!: ProjectionHandle<ExchangeState>
+  private projectContext!: ProjectionHandle<ProjectContextState>
+  private notes!: ProjectNotes
 
   /**
    * @param ctx - Host services owning Agents, Sessions, Workspaces, and storage.
@@ -108,6 +123,8 @@ export default class Superagent extends TypertRemoteService {
   protected async [Service.init](): Promise<void> {
     const ctx = this.owner
     this.exchange = await ctx.sessionProjections.register(exchangeProjection)
+    this.projectContext = await ctx.sessionProjections.register(projectContextProjection)
+    this.notes = await ProjectNotes.open(ctx, this.config.maxNotesChars)
     const domain = await ctx.storageDomain.open(superagentDomain)
     this.domain = domain
     ctx.effect(() => async () => {
@@ -191,9 +208,10 @@ export default class Superagent extends TypertRemoteService {
   }
 
   /**
-   * Send a worker a later message together with the person's messages of the caller's current Turn.
+   * Send a worker a later message together with the person's messages of the caller's current Turn. A task of another
+   * conversation in the same Workspace moves to the caller, which receives its later reports.
    * @param main - Agent of the main conversation.
-   * @param taskId - one of its tasks.
+   * @param taskId - task of its Workspace.
    * @param text - what to tell the worker.
    * @param signal - cancellation observed until the message is queued.
    * @returns the updated task.
@@ -201,7 +219,7 @@ export default class Superagent extends TypertRemoteService {
    */
   async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord> {
     const active = (): TaskRecord => {
-      const task = this.owned(main, taskId)
+      const task = this.reachable(main, taskId)
       if (task.state !== 'stopped') return task
       throw new SuperagentError(`task "${taskId}" is stopped; create a new task`, 'SUPERAGENT_TASK_STOPPED')
     }
@@ -209,29 +227,73 @@ export default class Superagent extends TypertRemoteService {
     const worker = await this.resolve(active().sessionId)
     signal.throwIfAborted()
     // Restoring the Session takes time in which the task can be stopped.
-    const updated = this.update(active(), { state: 'working' })
+    const updated = this.update(active(), { state: 'working', mainSessionId: main.id })
     this.post(worker, updated, 'message', followUpText(text, quoted))
     return updated
   }
 
   /**
-   * List the tasks of one main conversation.
+   * List tasks.
    * @param main - Agent of the main conversation.
-   * @returns its tasks, oldest first.
+   * @param scope - its own tasks, or every task of its Workspace.
+   * @returns the tasks, oldest first.
    */
-  list(main: Agent): TaskRecord[] {
-    return [...this.tasks.values()].filter(task => task.mainSessionId === main.id).sort((a, b) => a.createdAt - b.createdAt)
+  list(main: Agent, scope: TaskScope = 'conversation'): TaskRecord[] {
+    const members = scope === 'project' ? this.projectOf(main.id)?.sessionIds : undefined
+    return [...this.tasks.values()]
+      .filter(task => task.mainSessionId === main.id || members?.includes(task.sessionId) === true)
+      .sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  /**
+   * Add a note to the caller's project, or replace one.
+   * @param main - Agent of the main conversation.
+   * @param text - complete text of the note.
+   * @param replaces - note to replace.
+   * @returns the stored note.
+   * @throws SuperagentError when the caller belongs to no Workspace, the note is unknown, or the notes are full.
+   */
+  saveNote(main: Agent, text: string, replaces?: string): Promise<ProjectNote> {
+    return this.notes.save(this.requireProject(main), main.id, text, replaces)
+  }
+
+  /**
+   * Delete a note of the caller's project.
+   * @param main - Agent of the main conversation.
+   * @param noteId - note to delete.
+   * @returns the deleted note.
+   * @throws SuperagentError when the caller belongs to no Workspace or the note is unknown.
+   */
+  deleteNote(main: Agent, noteId: string): Promise<ProjectNote> {
+    return this.notes.delete(this.requireProject(main), main.id, noteId)
+  }
+
+  /**
+   * Read the project context that an Agent's history lacks.
+   * @param agent - main conversation or worker.
+   * @returns the current context, or undefined when the history is up to date or the Session belongs to no Workspace.
+   */
+  dueProjectContext(agent: Agent): DueProjectContext | undefined {
+    const project = this.projectOf(agent.id)
+    if (project === undefined) return undefined
+    const { due, since } = this.projectContext.stateOf(agent.session)
+    if (!due && !this.notes.changedByOthers(project.id, agent.id, since)) return undefined
+    const earlierTasks = this.list(agent, 'project')
+      .filter(task => task.mainSessionId !== agent.id && task.state !== 'stopped')
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, this.config.maxEarlierTasks)
+    return { first: due, notes: this.notes.list(project.id), earlierTasks }
   }
 
   /**
    * Read one task and the latest reply of its worker.
    * @param main - Agent of the main conversation.
-   * @param taskId - one of its tasks.
+   * @param taskId - task of its Workspace.
    * @returns the task, whether its worker runs, and the worker's latest reply.
    * @throws SuperagentError when the task is unknown to the caller or its Session is archived.
    */
   async read(main: Agent, taskId: string): Promise<TaskDetail> {
-    const task = this.owned(main, taskId)
+    const task = this.reachable(main, taskId)
     const worker = await this.resolve(task.sessionId)
     const { latestReply } = this.exchange.stateOf(worker.session)
     return {
@@ -244,12 +306,12 @@ export default class Superagent extends TypertRemoteService {
   /**
    * End a task and cancel its worker's running Turn. The Session and its files stay.
    * @param main - Agent of the main conversation.
-   * @param taskId - one of its tasks.
+   * @param taskId - task of its Workspace.
    * @returns the stopped task.
    * @throws SuperagentError when the task is unknown to the caller.
    */
   stop(main: Agent, taskId: string): TaskRecord {
-    const task = this.owned(main, taskId)
+    const task = this.reachable(main, taskId)
     // Recorded first, so the cancelled Turn's end sends no automatic report.
     const stopped = this.update(task, { state: 'stopped' })
     this.owner.agents.get(task.sessionId)?.cancel({ kind: 'user' })
@@ -293,15 +355,27 @@ export default class Superagent extends TypertRemoteService {
     return taskId === undefined ? undefined : this.tasks.get(taskId)
   }
 
-  private owned(main: Agent, taskId: string): TaskRecord {
+  /** Find a task the caller may read and change: its own, or one of its Workspace. */
+  private reachable(main: Agent, taskId: string): TaskRecord {
     const task = this.tasks.get(brandString<TaskId>(taskId))
     if (task?.mainSessionId === main.id) return task
-    throw new SuperagentError(`this conversation has no task "${taskId}"`, 'SUPERAGENT_TASK_NOT_FOUND')
+    if (task !== undefined && this.projectOf(main.id)?.sessionIds.includes(task.sessionId) === true) return task
+    throw new SuperagentError(`this project has no task "${taskId}"`, 'SUPERAGENT_TASK_NOT_FOUND')
+  }
+
+  private projectOf(session: SessionId): Workspace | undefined {
+    return this.owner.workspaceRegistry.list().find(workspace => workspace.sessionIds.includes(session))
+  }
+
+  private requireProject(main: Agent): WorkspaceId {
+    const project = this.projectOf(main.id)
+    if (project !== undefined) return project.id
+    throw new SuperagentError('this conversation belongs to no Workspace, so it cannot keep project notes', 'SUPERAGENT_NO_PROJECT')
   }
 
   /** The caller's Workspace, or its directory when it belongs to none. */
   private locationOf(main: Agent): { workspaceId?: WorkspaceId; cwd?: string } {
-    const workspace = this.owner.workspaceRegistry.list().find(candidate => candidate.sessionIds.includes(main.id))
+    const workspace = this.projectOf(main.id)
     if (workspace !== undefined) return { workspaceId: workspace.id }
     const { cwd } = main.session.header
     return cwd === undefined ? {} : { cwd }
@@ -350,7 +424,7 @@ export default class Superagent extends TypertRemoteService {
   }
 
   /** Replace a task's state and account; an update without `needs` clears it. */
-  private update(current: TaskRecord, change: Pick<TaskRecord, 'state'> & Partial<Pick<TaskRecord, 'summary' | 'needs'>>): TaskRecord {
+  private update(current: TaskRecord, change: Pick<TaskRecord, 'state'> & Partial<Pick<TaskRecord, 'mainSessionId' | 'summary' | 'needs'>>): TaskRecord {
     const { needs: _needs, ...kept } = current
     const { id } = current
     const task: TaskRecord = { ...kept, ...change, updatedAt: Date.now() }

@@ -5262,6 +5262,10 @@ export interface Config {
   workerPreset: string
   /** Most characters of a worker's reply quoted to the main conversation. */
   maxQuotedChars: number
+  /** Most characters all notes of one project may have together. */
+  maxNotesChars: number
+  /** Most tasks of other conversations a new main conversation is told about. */
+  maxEarlierTasks: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-superagent -->

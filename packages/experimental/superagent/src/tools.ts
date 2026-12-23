@@ -1,6 +1,6 @@
 /**
- * Model tools of the superagent roles, mounted inside an Agent preset. The `main` role delegates and refuses every
- * tool outside its list; the `worker` role reports.
+ * Model tools and project context of the superagent roles, mounted inside an Agent preset. The `main` role delegates,
+ * keeps the project notes, and refuses every tool outside its list; the `worker` role reports.
  * @module @deepseek-ai/dsh-superagent/tools
  */
 
@@ -10,7 +10,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type {} from './index.ts'
-import type { TaskRecord } from './types.ts'
+import { provideProjectContext } from './project-context.ts'
+import type { ProjectNote, TaskRecord } from './types.ts'
 
 /** Cordis plugin name. */
 export const name = 'tool-superagent'
@@ -59,6 +60,14 @@ function view(task: TaskRecord) {
   }
 }
 
+const NOTE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { note_id: { type: 'string', required: true }, text: { type: 'string', required: true } },
+} as const
+
+const noteView = (note: ProjectNote) => ({ note_id: note.id, text: note.text })
+
 const json = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }]
 
 const present = (title: string) => (rawInput: unknown) => ({ card: 'generic' as const, title, rawInput })
@@ -73,7 +82,7 @@ function nonBlank(field: string, value: string): string {
   return value
 }
 
-/** Register the task tools. @returns their names. */
+/** Register the task and note tools. @returns their names. */
 function registerMainTools(ctx: Context): string[] {
   const tools = [
     defineTool({
@@ -95,7 +104,7 @@ function registerMainTools(ctx: Context): string[] {
     defineTool({
       name: 'task_send',
       host: 'independent',
-      description: 'Send a message to the worker of an existing task, such as an answer, a correction, or a follow-up on the same work. The person\'s messages of this turn are attached unchanged.',
+      description: 'Send a message to the worker of an existing task, such as an answer, a correction, or a follow-up on the same work. A task of another conversation in this project then reports here. The person\'s messages of this turn are attached unchanged.',
       parameters: {
         task_id: TASK_ID,
         message: { type: 'string', required: true, description: 'What the worker needs to know or do.' },
@@ -110,8 +119,10 @@ function registerMainTools(ctx: Context): string[] {
     defineTool({
       name: 'task_list',
       host: 'independent',
-      description: 'List every task of this conversation with its state: working, waiting (needs you or the person), ready (has a result), failed, or stopped.',
-      parameters: {},
+      description: 'List tasks with their state: working, waiting (needs you or the person), ready (has a result), failed, or stopped.',
+      parameters: {
+        scope: { type: 'string', enum: ['conversation', 'project'], description: 'conversation (default): tasks of this conversation. project: also tasks of other conversations in this project.' },
+      },
       output: {
         schema: {
           type: 'object',
@@ -121,8 +132,8 @@ function registerMainTools(ctx: Context): string[] {
         render: (_args, value) => json(value),
       },
       presentCall: present('task_list'),
-      execute(_args: Record<string, never>, exec) {
-        return Promise.resolve({ tasks: ctx.superagent.list(caller(exec.agent, 'task_list')).map(view) })
+      execute(args, exec) {
+        return Promise.resolve({ tasks: ctx.superagent.list(caller(exec.agent, 'task_list'), args.scope).map(view) })
       },
     }),
     defineTool({
@@ -158,6 +169,31 @@ function registerMainTools(ctx: Context): string[] {
       execute(args, exec) {
         const main = caller(exec.agent, 'task_stop')
         return Promise.resolve(view(ctx.superagent.stop(main, args.task_id)))
+      },
+    }),
+    defineTool({
+      name: 'note_save',
+      host: 'independent',
+      description: 'Keep a note for this project. Every later conversation and task of the project starts with all notes. Save one lasting decision, preference, constraint, or fact per note, with the reason or date when it matters. Pass note_id to replace a note that changed.',
+      parameters: {
+        text: { type: 'string', required: true, description: 'Complete text of the note, understandable without this conversation. Never a password, key, or other secret.' },
+        note_id: { type: 'string', description: 'Note to replace. Omit to add a note.' },
+      },
+      output: { schema: NOTE_SCHEMA, render: (_args, value) => json(value) },
+      presentCall: present('note_save'),
+      async execute(args, exec) {
+        return noteView(await ctx.superagent.saveNote(caller(exec.agent, 'note_save'), nonBlank('text', args.text).trim(), args.note_id))
+      },
+    }),
+    defineTool({
+      name: 'note_delete',
+      host: 'independent',
+      description: 'Delete a project note that no longer holds.',
+      parameters: { note_id: { type: 'string', required: true, description: 'Note to delete.' } },
+      output: { schema: NOTE_SCHEMA, render: (_args, value) => json(value) },
+      presentCall: present('note_delete'),
+      async execute(args, exec) {
+        return noteView(await ctx.superagent.deleteNote(caller(exec.agent, 'note_delete'), args.note_id))
       },
     }),
   ]
@@ -217,6 +253,7 @@ function restrictTools(ctx: Context, allowed: ReadonlySet<string>): void {
  */
 export function apply(ctx: Context, config: Config): void {
   if (scopeOf(ctx) === undefined) throw /* plain-error: plugin load-time placement check fails loud without a machine code. */ new Error('tool-superagent must be mounted inside an agent preset')
+  provideProjectContext(ctx, config.role === 'main')
   if (config.role === 'worker') {
     registerWorkerTool(ctx)
     return

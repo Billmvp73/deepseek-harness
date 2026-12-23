@@ -10,11 +10,12 @@ A person who runs several Sessions for one project has to open each one to give 
 
 ## Decision
 
-The optional [superagent bundle](../../../../packages/experimental/superagent/README.md) adds a main conversation preset and a worker preset. Three decisions shape it:
+The optional [superagent bundle](../../../../packages/experimental/superagent/README.md) adds a main conversation preset and a worker preset. Four decisions shape it:
 
 - **A worker is an independent root Session.** It keeps its own permissions, approvals, history, and lifetime, and a person can open it and talk to it directly.
 - **The Host owns the task record and the end-of-Turn report.** A model can forget to report. The Host therefore quotes the person's words to workers, records each state, and tells the main conversation when a worker's Turn ends without a report.
 - **The main conversation looks things up but cannot do the work.** Its list holds read-only tools, so a small question needs no task. The Host refuses every other tool. A prompt alone would let it run a command when that looks faster, and its context would then fill with one task's output.
+- **What must last belongs to the project, not to a conversation.** Notes are stored per Workspace, and the Host puts them into the history of every new main conversation and worker. A model asked to look them up itself would skip it. The notes stay out of the project directory, where they could be committed and published. A task can move to another main conversation, so an old conversation is never needed to finish work.
 
 The main conversation is an ordinary Session with a preset, not a new Session kind, so no Session format or loop change is needed. In the sidebar a worker belongs to its main conversation: rows side by side would make a person track every worker again. The package publishes which Session works for which conversation, and the Workspace browser nests any Session a plugin places under another, without knowing about tasks. The placement is not stored in the Session, so disabling the bundle returns the workers to ordinary rows.
 

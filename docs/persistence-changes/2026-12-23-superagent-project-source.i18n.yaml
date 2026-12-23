@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-23-superagent-project-source.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-23-superagent-project-source.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-23-superagent-project-source:
+  en: c894e5d8eb6aa57c
+  zh: 011c35d9902918ca
+/2026-12-23-superagent-project-source/summary:
+  en: 0921532bff92c31c
+  zh: cc4773a46fd18aca
+/2026-12-23-superagent-project-source/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-23-superagent-project-source/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-23-superagent-project-source/compatibility:
+  en: 302939713c59e265
+  zh: c27982351236840f
+/2026-12-23-superagent-project-source/verification:
+  en: b2a32b06e5201f57
+  zh: 008989d708d9b47e
+/2026-12-23-superagent-project-source/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

@@ -753,7 +753,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     dir: 'superagent',
     source: 'packages/experimental/superagent/src/tools.ts',
     requires: ['ctx.tools', 'ctx.superagent', 'an enclosing Agent preset', 'a calling Agent'],
-    writes: ['tool/call', 'superagent task record', 'worker Session', 'message to the other Session', 'tool/result'],
+    writes: ['tool/call', 'superagent task record', 'project notes', 'worker Session', 'message to the other Session', 'tool/result'],
     async mount(ctx) {
       ctx.provide('superagent', {})
       const scope = {}
@@ -764,7 +764,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       catalogChildScopes.set(ctx, scope)
     },
     scope: ctx => catalogChildScopes.get(ctx) as object,
-    note: 'Enabled through the Super agent bundle. The `superagent` preset mounts the five main conversation tools and refuses every other tool except `ask_user_question`; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent.',
+    note: 'Enabled through the Super agent bundle. The `superagent` preset mounts the seven main conversation tools and refuses every other tool except `ask_user_question` and read-only file, search, and web tools; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent.',
   },
   {
     pkg: '@deepseek-ai/dsh-experimental-tool-worktree',

@@ -1694,9 +1694,10 @@ Service behind `ctx.superagent` and the `superagent` Remote namespace.
 async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord>
 
 /**
- * Send a worker a later message together with the person's messages of the caller's current Turn.
+ * Send a worker a later message together with the person's messages of the caller's current Turn. A task of another
+ * conversation in the same Workspace moves to the caller, which receives its later reports.
  * @param main - Agent of the main conversation.
- * @param taskId - one of its tasks.
+ * @param taskId - task of its Workspace.
  * @param text - what to tell the worker.
  * @param signal - cancellation observed until the message is queued.
  * @returns the updated task.
@@ -1705,16 +1706,43 @@ async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<Ta
 async send(main: Agent, taskId: string, text: string, signal: AbortSignal): Promise<TaskRecord>
 
 /**
- * List the tasks of one main conversation.
+ * List tasks.
  * @param main - Agent of the main conversation.
- * @returns its tasks, oldest first.
+ * @param scope - its own tasks, or every task of its Workspace.
+ * @returns the tasks, oldest first.
  */
-list(main: Agent): TaskRecord[]
+list(main: Agent, scope: TaskScope = 'conversation'): TaskRecord[]
+
+/**
+ * Add a note to the caller's project, or replace one.
+ * @param main - Agent of the main conversation.
+ * @param text - complete text of the note.
+ * @param replaces - note to replace.
+ * @returns the stored note.
+ * @throws SuperagentError when the caller belongs to no Workspace, the note is unknown, or the notes are full.
+ */
+saveNote(main: Agent, text: string, replaces?: string): Promise<ProjectNote>
+
+/**
+ * Delete a note of the caller's project.
+ * @param main - Agent of the main conversation.
+ * @param noteId - note to delete.
+ * @returns the deleted note.
+ * @throws SuperagentError when the caller belongs to no Workspace or the note is unknown.
+ */
+deleteNote(main: Agent, noteId: string): Promise<ProjectNote>
+
+/**
+ * Read the project context that an Agent's history lacks.
+ * @param agent - main conversation or worker.
+ * @returns the current context, or undefined when the history is up to date or the Session belongs to no Workspace.
+ */
+dueProjectContext(agent: Agent): DueProjectContext | undefined
 
 /**
  * Read one task and the latest reply of its worker.
  * @param main - Agent of the main conversation.
- * @param taskId - one of its tasks.
+ * @param taskId - task of its Workspace.
  * @returns the task, whether its worker runs, and the worker's latest reply.
  * @throws SuperagentError when the task is unknown to the caller or its Session is archived.
  */
@@ -1723,7 +1751,7 @@ async read(main: Agent, taskId: string): Promise<TaskDetail>
 /**
  * End a task and cancel its worker's running Turn. The Session and its files stay.
  * @param main - Agent of the main conversation.
- * @param taskId - one of its tasks.
+ * @param taskId - task of its Workspace.
  * @returns the stopped task.
  * @throws SuperagentError when the task is unknown to the caller.
  */

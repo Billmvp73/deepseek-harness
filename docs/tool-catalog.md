@@ -49,7 +49,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-jobs` | `job_kill`, `job_list`, `job_output` | `ctx.tools`, `ctx.jobs`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `user/message via agent.inject() for background completion notices` | - | The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`. |
 | `@deepseek-ai/dsh-tool-agent-team` | `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode; their result report instruction appears only while Team mode is off. |
 | `@deepseek-ai/dsh-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
-| `@deepseek-ai/dsh-superagent` | `task_create`, `task_list`, `task_read`, `task_report`, `task_send`, `task_stop` | `ctx.tools`, `ctx.superagent`, `an enclosing Agent preset`, `a calling Agent` | `tool/call`, `superagent task record`, `worker Session`, `message to the other Session`, `tool/result` | - | Enabled through the Super agent bundle. The `superagent` preset mounts the five main conversation tools and refuses every other tool except `ask_user_question`; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent. |
+| `@deepseek-ai/dsh-superagent` | `note_delete`, `note_save`, `task_create`, `task_list`, `task_read`, `task_report`, `task_send`, `task_stop` | `ctx.tools`, `ctx.superagent`, `an enclosing Agent preset`, `a calling Agent` | `tool/call`, `superagent task record`, `project notes`, `worker Session`, `message to the other Session`, `tool/result` | - | Enabled through the Super agent bundle. The `superagent` preset mounts the seven main conversation tools and refuses every other tool except `ask_user_question` and read-only file, search, and web tools; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent. |
 | `@deepseek-ai/dsh-experimental-tool-worktree` | `enter_worktree`, `exit_worktree` | `ctx.tools`, `ctx.worktrees`, `a calling Agent` | `tool/call`, `Git branch and checkout`, `workspace-root/change`, `tool/result` | - | Enabled through the Change requests & worktrees bundle on Web and Desktop; other profiles can select the standalone bundle. `enter_worktree` moves the Session into the worktree a name selects in the pool of the checkout it works in, creating a new branch and checkout from a pinned local commit under existing write permissions when none has that name. `exit_worktree` returns the Session to the checkout it came from; the branch and checkout remain. |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
@@ -2921,6 +2921,52 @@ todo_write is session-owned state; UIs render the latest todo/write event as a c
 
 ## `@deepseek-ai/dsh-superagent`
 
+### `note_delete`
+
+Delete a project note that no longer holds.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "note_id": {
+      "type": "string",
+      "description": "Note to delete."
+    }
+  },
+  "required": [
+    "note_id"
+  ]
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
+### `note_save`
+
+Keep a note for this project. Every later conversation and task of the project starts with all notes. Save one lasting decision, preference, constraint, or fact per note, with the reason or date when it matters. Pass note_id to replace a note that changed.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "Complete text of the note, understandable without this conversation. Never a password, key, or other secret."
+    },
+    "note_id": {
+      "type": "string",
+      "description": "Note to replace. Omit to add a note."
+    }
+  },
+  "required": [
+    "text"
+  ]
+}
+```
+
+Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
+
 ### `task_create`
 
 Start a new independent session that works on one task, and return at once. Create one task per separate piece of work; tasks run in parallel. The person's messages of this turn are attached unchanged. The worker sees nothing else of this conversation, so state the goal, the relevant facts and constraints, and what counts as done. You are told when the worker reports or stops; do not wait or poll.
@@ -2949,12 +2995,21 @@ Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experiment
 
 ### `task_list`
 
-List every task of this conversation with its state: working, waiting (needs you or the person), ready (has a result), failed, or stopped.
+List tasks with their state: working, waiting (needs you or the person), ready (has a result), failed, or stopped.
 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "scope": {
+      "type": "string",
+      "description": "conversation (default): tasks of this conversation. project: also tasks of other conversations in this project.",
+      "enum": [
+        "conversation",
+        "project"
+      ]
+    }
+  }
 }
 ```
 
@@ -3019,7 +3074,7 @@ Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experiment
 
 ### `task_send`
 
-Send a message to the worker of an existing task, such as an answer, a correction, or a follow-up on the same work. The person's messages of this turn are attached unchanged.
+Send a message to the worker of an existing task, such as an answer, a correction, or a follow-up on the same work. A task of another conversation in this project then reports here. The person's messages of this turn are attached unchanged.
 
 ```json
 {
@@ -3064,7 +3119,7 @@ Stop a task that is no longer wanted. Its running work is cancelled; its session
 
 Source: [`packages/experimental/superagent/src/tools.ts`](../packages/experimental/superagent/src/tools.ts)
 
-Enabled through the Super agent bundle. The `superagent` preset mounts the five main conversation tools and refuses every other tool except `ask_user_question`; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent.
+Enabled through the Super agent bundle. The `superagent` preset mounts the seven main conversation tools and refuses every other tool except `ask_user_question` and read-only file, search, and web tools; the `superagent-worker` preset mounts `task_report`. A task is an independent root Session, not a subagent.
 
 <a id="deepseek-aidsh-experimental-tool-worktree"></a>
 

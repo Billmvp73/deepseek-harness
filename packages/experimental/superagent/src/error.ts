@@ -5,7 +5,10 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 /** Failures callers distinguish without parsing a display message. */
 export type SuperagentErrorCode =
   | 'SUPERAGENT_NESTED_TASK'
+  | 'SUPERAGENT_NO_PROJECT'
   | 'SUPERAGENT_NOT_A_WORKER'
+  | 'SUPERAGENT_NOTE_NOT_FOUND'
+  | 'SUPERAGENT_NOTES_FULL'
   | 'SUPERAGENT_SESSION_ARCHIVED'
   | 'SUPERAGENT_TASK_NOT_FOUND'
   | 'SUPERAGENT_TASK_STOPPED'
