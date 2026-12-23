@@ -9,8 +9,8 @@
   en: fb4e0030003ca90e
   zh: a0febd5bc0e8907f
 /deepseek-ai-dsh-client-ui-workspace/summary:
-  en: 4da23e0757d7d72f
-  zh: c33c49723a16c411
+  en: 9cb5221339a9a531
+  zh: 12c7659f14bcf381
 /deepseek-ai-dsh-client-ui-workspace/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -54,8 +54,11 @@
   en: 36934671b80b11ae
   zh: 8e0aea6162e35e77
 /deepseek-ai-dsh-client-ui-workspace/understand-the-implementation/session-row-actions/dynamic-client-package:
-  en: ad4a333892f2fe92
-  zh: 3a670fd401f4d7a7
+  en: ec876a581538bbd7
+  zh: eef00cad24454893
+/deepseek-ai-dsh-client-ui-workspace/understand-the-implementation/nested-sessions:
+  en: fe479dea212e479b
+  zh: 522d859c5e362786
 /deepseek-ai-dsh-client-ui-workspace/understand-the-implementation/view-state:
   en: 12d422baab883675
   zh: 15a5c9faf769e5c3

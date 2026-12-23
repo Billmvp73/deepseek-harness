@@ -17,7 +17,7 @@ import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
-import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
+import { type GroupNode, nestedNeedsAttention, type SearchResultNode, type SessionNode } from '../tree.ts'
 import css from './Rows.module.css'
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
@@ -291,12 +291,53 @@ interface SessionStatus {
   trailingLabel?: string
 }
 
+/** Standing of an idle nested row. A nested row has no unread reminder: its parent row's conversation reports the outcome. */
+function nestedStatus(state: NonNullable<SessionNode['nestedState']>, t: RowTranslate): SessionStatus {
+  switch (state) {
+    case 'waiting': return { state: 'warning', label: t('status.nested.waiting'), trailingLabel: t('status.nested.waiting') }
+    case 'ready': return { state: 'idle', label: t('status.nested.ready'), trailingLabel: t('status.nested.ready') }
+    case 'failed': return { state: 'error', label: t('status.nested.failed'), trailingLabel: t('status.nested.failed') }
+    case 'stopped': return { state: 'idle', label: t('status.nested.stopped'), trailingLabel: t('status.nested.stopped') }
+    case 'working': return { state: 'idle', label: t('status.idle') }
+    /* v8 ignore next -- closed NestedSessionState union */
+    default: return assertNever(state)
+  }
+}
+
+/** Summary of the rows nested under one row: those awaiting someone, else those running. */
+function nestedSummary(nested: readonly SessionNode[], t: RowTranslate): SessionStatus | undefined {
+  const waiting = nested.filter(nestedNeedsAttention).length
+  if (waiting > 0) {
+    return {
+      state: 'warning',
+      label: t(waiting === 1 ? 'status.nestedWaiting.one' : 'status.nestedWaiting.other', { n: waiting }),
+      trailingLabel: t('status.compact.nestedWaiting', { n: waiting }),
+    }
+  }
+  const running = nested.filter(node => node.running || node.runningSubagentCount > 0).length
+  if (running === 0) return undefined
+  return { state: 'ongoing', label: t(running === 1 ? 'status.nestedRunning.one' : 'status.nestedRunning.other', { n: running }) }
+}
+
 /**
- * Session status presentation; pending interaction is primary and live activity
- * outranks completion reminders.
+ * Session status presentation; pending interaction is primary, live activity
+ * outranks completion reminders, and rows nested below add their summary.
  */
 function sessionStatuses(
-  node: Pick<SessionNode, 'pendingInteraction' | 'running' | 'runningSubagentCount' | 'completed' | 'failed'>,
+  node: Pick<SessionNode, 'pendingInteraction' | 'running' | 'runningSubagentCount' | 'completed' | 'failed' | 'nestedState' | 'nested'>,
+  t: RowTranslate,
+): readonly [SessionStatus, ...SessionStatus[]] {
+  const own = ownStatuses(node, t)
+  const nested = node.nested === undefined ? undefined : nestedSummary(node.nested, t)
+  if (nested === undefined) return own
+  const [primary, ...rest] = own
+  // The row's own request leads, then a nested one, then the row's own activity.
+  if (primary.state === 'warning' || (nested.state === 'ongoing' && primary.state === 'ongoing')) return [primary, nested, ...rest]
+  return primary.state === 'idle' ? [nested] : [nested, ...own]
+}
+
+function ownStatuses(
+  node: Pick<SessionNode, 'pendingInteraction' | 'running' | 'runningSubagentCount' | 'completed' | 'failed' | 'nestedState'>,
   t: RowTranslate,
 ): readonly [SessionStatus, ...SessionStatus[]] {
   const subagents: SessionStatus | undefined = node.runningSubagentCount === 0
@@ -340,13 +381,14 @@ function sessionStatuses(
   const completion: SessionStatus = node.failed
     ? { state: 'error', label: t('status.failed') }
     : { state: 'done', label: t('status.unread') }
-  const unread: SessionStatus[] = node.completed ? [completion] : []
+  const unread: SessionStatus[] = node.completed && node.nestedState === undefined ? [completion] : []
   if (pending !== undefined) return subagents === undefined ? [pending, ...unread] : [pending, subagents, ...unread]
   if (node.running) {
     const primary: SessionStatus = { state: 'ongoing', label: t('status.running') }
     return subagents === undefined ? [primary, ...unread] : [primary, subagents, ...unread]
   }
   if (subagents !== undefined) return [subagents, ...unread]
+  if (node.nestedState !== undefined) return [nestedStatus(node.nestedState, t)]
   if (node.completed) return [completion]
   return [{ state: 'idle', label: t('status.idle') }]
 }
@@ -504,6 +546,7 @@ export function SearchResultItem({
  * @param props.onReveal - scroll the given row into view after search navigation, then acknowledge it.
  * @param props.drag - optional row-drag target wiring; blank rows, and rows whose access excludes
  * `workspace/insertSessionBefore`, cannot start a drag.
+ * @param props.nestedToggle - expansion of the rows nested under this one; absent on a row without any.
  * @param props.home - host account home for POSIX hover-path abbreviation.
  * @param props.useSessionAccess - the browser root's Session access Hook; the title double-click
  * renames only while it allows `session/rename`.
@@ -512,7 +555,7 @@ export function SearchResultItem({
  */
 export function SessionNodeItem({
   node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
-  useContextMenu, onReveal, drag, home, useSessionAccess, t,
+  useContextMenu, onReveal, drag, nestedToggle, home, useSessionAccess, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
   renderFactorySlot: WorkspaceBrowserProps['renderFactorySlot']
@@ -527,6 +570,8 @@ export function SessionNodeItem({
   onReveal?: ((node: SessionNode) => void) | undefined
   /** Present on reorderable-list rows so every row can remain a drop target. */
   drag?: RowDragProps | undefined
+  /** Present on a row with nested rows: how many, whether they show, and the control that shows or hides them. */
+  nestedToggle?: { readonly count: number; readonly expanded: boolean; readonly onToggle: () => void } | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
@@ -591,6 +636,7 @@ export function SessionNodeItem({
       )}
       role="treeitem"
       aria-selected={selected}
+      aria-expanded={nestedToggle?.expanded}
       aria-description={row.archived ? t('toast.archivedNotOpenable') : undefined}
       tabIndex={0}
 
@@ -650,6 +696,18 @@ export function SessionNodeItem({
       >
         {title}
       </MarqueeText>
+      {nestedToggle !== undefined && (
+        <button
+          type="button"
+          className={css.nestedToggle}
+          aria-label={t(nestedToggle.expanded ? 'nested.hide' : 'nested.show', { n: nestedToggle.count })}
+          aria-expanded={nestedToggle.expanded}
+          onClick={(e) => { e.stopPropagation(); nestedToggle.onToggle() }}
+        >
+          <span>{nestedToggle.count}</span>
+          <IconTriangleRightFillRegular className={clsx(css.arrow, nestedToggle.expanded && css.arrowOpen)} />
+        </button>
+      )}
       {/* Blank rows have no first prompt, so neither trailing details nor
           actions for existing content are available. */}
       {!row.blank && (

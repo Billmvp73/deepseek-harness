@@ -11,7 +11,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包让用户浏览分组或扁平的 Session 列表、为新 Session 选择 Workspace，并通过添加、重命名、重排序、搜索、fork、归档和删除 Workspace 来管理 Workspace 与 Session；Session 行菜单及其悬停按钮是可由客户端插件扩展的 slot 列表。待处理交互显示为警告点，subagent 与 side 来源的 Session 则保持隐藏。处于空闲状态且未归档、其 Session 有活动定时任务的 Session 行会显示时钟标记，其悬浮卡片会列出这些任务。规范化后仍有差异的文件夹路径会保留为独立 Workspace。添加 Workspace 需要组合目录选择器；没有目录选择器时，添加操作不可用。
+本包让用户浏览分组或扁平的 Session 列表、为新 Session 选择 Workspace，并通过添加、重命名、重排序、搜索、fork、归档和删除 Workspace 来管理 Workspace 与 Session；Session 行菜单及其悬停按钮是可由客户端插件扩展的 slot 列表。待处理交互显示为警告点，subagent 与 side 来源的 Session 则保持隐藏，客户端插件还可以嵌套 Session。处于空闲状态且未归档、其 Session 有活动定时任务的 Session 行会显示时钟标记，其悬浮卡片会列出这些任务。规范化后仍有差异的文件夹路径会保留为独立 Workspace。添加 Workspace 需要组合目录选择器。
 
 ## 目录
 
@@ -243,6 +243,13 @@ export function apply(ctx: Context): void {
 #### 动态客户端包
 
 动态加载的 browser half 采用同一套组件协议，能拿到哪些模块取决于它走哪条 lane。Module Loader 包（`factory(require)`，即真实 Loader/Web fixture 那种）把 `@deepseek-ai/dsh-client-ui-primitives` 当作隐式 baseline external：通过 loader 的 `require` 解析 `MenuItemButton`，不要把 primitive 列为运行时依赖或打包另一份副本，仅在源码编译需要其类型时声明开发依赖。`cordis-client-runner` 闭包（生成的 Client Slot catalog 面向的读者）无法 import 任何东西：它用 `React.createElement` 渲染自己的 `role="menuitem"` `<button>`，样式经 `styles.insert` 注入，并通过同一个 `useMenuOpenState` hook 关闭菜单，catalog 里的示例就是这个写法。
+
+<a id="nested-sessions"></a>
+### 嵌套 Session
+
+客户端插件用 `ctx.uiWorkspace.nestSessions(source)` 把 Session 放到另一个 Session 的行下面。source 是从嵌套 Session id 到 `{ parentId, state }` 的可观察 `ReadonlyMap`；每次变化都要发布新的 map。归属随调用方的 fiber 或返回的 disposer 结束。多个插件放置同一 Session 时，最早的注册生效。
+
+所有分组方式都只嵌套一层。父 Session 不在列表中或自身已被嵌套时，Session 保留自己的行；仅看已归档视图还会在父 Session 未归档时单独列出已归档的 Session。需要有人处理的行排在最前（`waiting` 或有待处理交互），随后是未完成、`failed`、`ready` 与 `stopped` 的行。列表包含未完成的工作或当前查看的 Session，或正在查看其父 Session 时展开，直到用户手动收起或展开；该选择不持久化。列表显示五行，需要覆盖未完成工作时显示更多，**展开其余**会显示剩余的行。父行在状态中汇总嵌套工作；收起的列表隐藏了当前查看的 Session 时，由父行显示选中状态。嵌套行不显示未读提醒，也不能重排序。搜索仍能找到每个嵌套 Session。
 
 ### 视图状态
 

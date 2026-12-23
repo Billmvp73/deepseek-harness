@@ -23,6 +23,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RowToast } from './contract/slots.ts'
+import { SessionNestings, type SessionNesting } from './nesting.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
 import { RecentSessionViews } from './recent-views.ts'
 import type { WorkspaceViewStoreActions } from './stores.ts'
@@ -152,6 +153,13 @@ export interface UiWorkspace {
    * @returns idempotent disposer owned by the caller's Cordis fiber.
    */
   whenAccess(workspaceId: WorkspaceId, action: RemoteEndpoint, callback: () => AccessEffect): () => void
+  /**
+   * Show Sessions under another Session's sidebar row instead of as rows of their own. Search still finds them, and
+   * they stay ordinary Sessions everywhere else. A Session whose parent row is not listed keeps its own row.
+   * @param source - nested Sessions; publish a new map for every change.
+   * @returns idempotent disposer owned by the caller's Cordis fiber.
+   */
+  nestSessions(source: ObservableSnapshot<SessionNesting>): () => void
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -184,6 +192,9 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   )
   private mainReference: SessionReference | undefined
   private readonly recentViews: RecentSessionViews
+  private readonly nestings = new SessionNestings()
+  /** Merged contributed nesting, read by the browser's registration. */
+  readonly sessionNesting = this.nestings.merged
   private restorationNavigation: AbortSignal | undefined
 
   /**
@@ -469,6 +480,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     /* v8 ignore next -- this plugin injects remoteAccess, so the service is active while uiWorkspace is reachable. */
     if (access === undefined) throw new Error('ui-workspace: whenAccess requires the remoteAccess service')
     return access.whenResourceAccess('workspace', workspaceId, action, callback)
+  }
+
+  nestSessions(source: ObservableSnapshot<SessionNesting>): () => void {
+    const dispose = this.ctx.effect(() => this.nestings.add(source), 'ui-workspace: nested Sessions')
+    return () => { void dispose() }
   }
 
   private watchNavigation(): () => void {

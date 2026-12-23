@@ -15,6 +15,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import type { NestedSessionState, SessionNesting } from './nesting.ts'
 
 /** Group key for Sessions outside every Workspace. */
 export const UNGROUPED_KEY = ''
@@ -55,7 +56,7 @@ export function currentRowSessionId(list: SessionListState): SessionId | undefin
   return session?.id
 }
 
-/** One top-level session row in a group or the flat list. */
+/** One session row: top-level in a group or the flat list, or nested under such a row. */
 export interface SessionNode {
   id: SessionId
   /** Stored title, or empty; the renderer localizes blank and unnamed row labels. */
@@ -78,6 +79,10 @@ export interface SessionNode {
   updatedAt: number
   /** Workspace root the Session works in; absent when the Host reports none or an empty path. */
   cwd?: string
+  /** Contributed standing of a nested row; absent on a top-level row. */
+  nestedState?: NestedSessionState
+  /** Rows nested under this one: those awaiting someone first, then active, failed, ready, and stopped ones. Absent when none. */
+  nested?: readonly SessionNode[]
 }
 
 /** Session order selected by the Workspace browser. */
@@ -275,6 +280,20 @@ export interface SessionRowState {
   archivedSessionIds: readonly SessionId[]
   /** Archived-row visibility choice applied to lists and search alike. */
   archivedFilter: ArchivedFilter
+  /** Sessions shown under another Session's row; absent nests none. */
+  nesting?: SessionNesting
+}
+
+/**
+ * Resolve the row a nested Session belongs under. Rows nest one level deep, and a Session whose parent is not listed
+ * stays top-level. The archived-only view keeps an archived Session top-level unless its parent is archived too.
+ */
+function nestedParentId(
+  sessionId: SessionId, list: SessionListState, rowState: SessionRowState, archived: ReadonlySet<SessionId>,
+): SessionId | undefined {
+  const parentId = rowState.nesting?.get(sessionId)?.parentId
+  if (parentId === undefined || list.byId[parentId] === undefined || rowState.nesting?.has(parentId) === true) return undefined
+  return rowState.archivedFilter === 'only' && !archived.has(parentId) ? undefined : parentId
 }
 
 /**
@@ -346,9 +365,10 @@ function groupByWorkspace(
   list: SessionListState,
   workspaces: readonly WorkspaceView[],
   archived: ReadonlySet<SessionId>,
-  archivedFilter: ArchivedFilter,
+  rowState: SessionRowState,
   ungroupedOrder: readonly string[] | undefined,
 ): Group[] {
+  const { archivedFilter } = rowState
   const current = currentRowSessionId(list)
   const groups: Group[] = []
   const accounted = new Set<SessionId>()
@@ -359,6 +379,7 @@ function groupByWorkspace(
       if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
       accounted.add(id)
       if (!sessionVisible(summary, current, archived, archivedFilter)) continue
+      if (nestedParentId(id, list, rowState, archived) !== undefined) continue
       members.push(summary)
     }
     // The archived-only view lists archives, not the Workspace inventory, so
@@ -372,7 +393,8 @@ function groupByWorkspace(
   const stray = list.ids
     .map(id => list.byId[id])
     .filter((s): s is SessionSummary =>
-      s !== undefined && !accounted.has(s.id) && sessionVisible(s, current, archived, archivedFilter))
+      s !== undefined && !accounted.has(s.id) && sessionVisible(s, current, archived, archivedFilter)
+      && nestedParentId(s.id, list, rowState, archived) === undefined)
   if (stray.length > 0) {
     groups.push(buildGroup(
       UNGROUPED_KEY,
@@ -432,8 +454,63 @@ function sessionNode(
   }
 }
 
+/** Display rank of a nested row; lower ranks lead. */
+function nestedRank(node: SessionNode): number {
+  if (nestedNeedsAttention(node)) return 0
+  if (nestedActive(node)) return 1
+  if (node.nestedState === 'failed') return 2
+  return node.nestedState === 'ready' ? 3 : 4
+}
+
 /**
- * Derive the workspace browser groups with every session as a top-level row.
+ * Whether a nested row waits for someone's input.
+ * @param node - nested row.
+ * @returns true while its Session awaits the user, or it is idle and its work is `waiting`.
+ */
+export function nestedNeedsAttention(node: SessionNode): boolean {
+  return node.pendingInteraction !== undefined || (!node.running && node.nestedState === 'waiting')
+}
+
+/**
+ * Whether a nested row's work is unfinished without waiting for anyone.
+ * @param node - nested row.
+ * @returns true while its Session or a subagent runs, or its work is `working`.
+ */
+export function nestedActive(node: SessionNode): boolean {
+  return node.running || node.runningSubagentCount > 0 || node.nestedState === 'working'
+}
+
+/** Attach the visible nested rows to each top-level row. */
+function withNested(
+  rows: readonly SessionNode[],
+  list: SessionListState,
+  rowState: SessionRowState,
+  statuses: SessionStatuses,
+  pinned: ReadonlySet<SessionId>,
+  archived: ReadonlySet<SessionId>,
+): readonly SessionNode[] {
+  if (rowState.nesting === undefined || rowState.nesting.size === 0) return rows
+  const current = currentRowSessionId(list)
+  const byParent = new Map<SessionId, SessionNode[]>()
+  for (const [id, { state }] of rowState.nesting) {
+    const summary = list.byId[id]
+    const parentId = nestedParentId(id, list, rowState, archived)
+    if (summary === undefined || parentId === undefined || !sessionVisible(summary, current, archived, rowState.archivedFilter)) continue
+    const node = { ...sessionNode(summary, list, statuses, pinned, archived), nestedState: state }
+    const siblings = byParent.get(parentId)
+    if (siblings === undefined) byParent.set(parentId, [node])
+    else siblings.push(node)
+  }
+  return rows.map((row) => {
+    const nested = byParent.get(row.id)
+    return nested === undefined
+      ? row
+      : { ...row, nested: nested.sort((a, b) => nestedRank(a) - nestedRank(b) || b.updatedAt - a.updatedAt) }
+  })
+}
+
+/**
+ * Derive the workspace browser groups. Every session is a top-level row unless `rowState.nesting` places it under another.
  *
  * Every group shows, except that the archived-only filter drops groups
  * without visible members; sessions populate under expanded groups with
@@ -463,7 +540,7 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  for (const g of groupByWorkspace(list, workspaces, archived, rowState, view.ungroupedOrder)) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
@@ -475,8 +552,10 @@ export function deriveGroups(
       expanded,
       containsCurrent: g.key === currentGroup,
       sessions: expanded
-        ? sectionMembers(g.sessions, pinned, archived)
-          .map(session => sessionNode(session, list, statuses, pinned, archived))
+        ? withNested(
+          sectionMembers(g.sessions, pinned, archived).map(session => sessionNode(session, list, statuses, pinned, archived)),
+          list, rowState, statuses, pinned, archived,
+        )
         : [],
     })
   }
@@ -526,18 +605,21 @@ export function deriveFlat(
   sessionIds: readonly SessionId[],
   rowState: SessionRowState,
   statuses: SessionStatuses,
-): SessionNode[] {
+): readonly SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const current = currentRowSessionId(list)
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
     return session !== undefined && sessionVisible(session, current, archived, rowState.archivedFilter)
+      && nestedParentId(id, list, rowState, archived) === undefined
       ? [session]
       : []
   })
-  return sectionMembers(members, pinned, archived)
-    .map(session => sessionNode(session, list, statuses, pinned, archived))
+  return withNested(
+    sectionMembers(members, pinned, archived).map(session => sessionNode(session, list, statuses, pinned, archived)),
+    list, rowState, statuses, pinned, archived,
+  )
 }
 
 /** Display label of each Session's Workspace: its first Workspace's title, else its cwd label. */

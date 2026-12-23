@@ -235,6 +235,31 @@
   color: var(--dsw-alias-label-caption);
 }
 
+/* Count and arrow of the rows nested under a Session row; it stays visible beside the hover actions. */
+.nestedToggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  margin: 0 8px 0 -8px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+@media (hover: hover) {
+  .nestedToggle:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
 /* Archived rows stay in place but read as inactive: titles drop to
    the caption label step (one step above dimmed, which reads as too faint
    over the sidebar fill). Archived search rows drop their meta line to the

@@ -422,6 +422,7 @@
 
 .flatList > * + *,
 .searchTree > [role='treeitem'] + [role='treeitem'],
+.nestedRows > * + *,
 .groupSection > * + * {
   margin-top: 2px;
 }

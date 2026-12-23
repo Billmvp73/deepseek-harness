@@ -11,7 +11,7 @@ Desktop and Web interactions follow the [product analytics policy](../product-an
 
 ## Summary
 
-This package lets users browse grouped or flat Session lists, choose a Workspace for a new Session, and manage Workspaces and Sessions through add, rename, reorder, search, fork, archive, and Workspace deletion; the Session row menu and its hover buttons are slot lists that client plugins extend. Pending interactions appear as warning dots, and subagent- and side-origin Sessions remain hidden. An idle, unarchived Session row with active scheduled tasks shows a clock mark, and its hover card lists those tasks. Canonically distinct folder paths remain separate Workspaces. Adding a Workspace requires a composed directory picker; without one, adding is unavailable.
+This package lets users browse grouped or flat Session lists, choose a Workspace for a new Session, and manage Workspaces and Sessions through add, rename, reorder, search, fork, archive, and Workspace deletion; the Session row menu and its hover buttons are slot lists that client plugins extend. Pending interactions appear as warning dots, subagent- and side-origin Sessions remain hidden, and client plugins can nest Sessions. An idle, unarchived Session row with active scheduled tasks shows a clock mark, and its hover card lists those tasks. Canonically distinct folder paths remain separate Workspaces. Adding a Workspace requires a composed directory picker.
 
 ## Table of Contents
 
@@ -241,6 +241,13 @@ export function apply(ctx: Context): void {
 #### Dynamic client package
 
 A dynamically loaded browser half follows the same component contract; which modules it can reach depends on its lane. A Module Loader package (`factory(require)`, as in the real Loader/Web fixture) gets `@deepseek-ai/dsh-client-ui-primitives` as an implicit baseline external: resolve `MenuItemButton` through the loader's `require`, do not list the primitive as a runtime dependency or bundle another copy, and declare a development dependency only when source compilation needs its types. A `cordis-client-runner` closure (the audience of the generated Client Slot catalog) cannot import anything: it renders its own `role="menuitem"` `<button>` with `React.createElement`, styles it through `styles.insert`, and dismisses the menu through the same `useMenuOpenState` hook, as the catalog's example shows.
+
+<a id="nested-sessions"></a>
+### Nested Sessions
+
+A client plugin places Sessions under another Session's row with `ctx.uiWorkspace.nestSessions(source)`. The source is an observable `ReadonlyMap` from the nested Session id to `{ parentId, state }`; publish a new map for every change. The placement ends with the caller's fiber or the returned disposer. When several plugins place one Session, the earliest registration applies.
+
+Rows nest one level deep in every grouping. A Session keeps its own row while its parent is not listed or is nested itself; the Archived-only view also lists an archived Session alone when its parent is not archived. Rows that await someone come first (`waiting`, or a pending interaction), then unfinished, `failed`, `ready`, and `stopped` ones. The list is open while it holds unfinished work or the viewed Session, or while its parent is viewed, until the user folds or unfolds it; that choice is not persisted. It shows five rows, or more when needed to cover unfinished work, and **Show more** reveals the rest. The parent row summarizes nested work in its status and carries the selection while a folded list hides the viewed Session. Nested rows show no unread reminder and cannot be reordered. Search still finds each nested Session.
 
 ### View state
 

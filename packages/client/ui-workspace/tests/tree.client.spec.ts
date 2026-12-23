@@ -12,7 +12,9 @@ import {
   type ArchivedFilter,
   currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
   owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds, workspaceLabel, UNGROUPED_KEY,
+  type SessionNode,
 } from '../src/client/tree.ts'
+import type { NestedSession, SessionNesting } from '../src/client/nesting.ts'
 import { createWorkspaceViewStore } from '../src/client/stores.ts'
 
 type SearchArgs = Parameters<typeof deriveSearchResults>
@@ -1048,4 +1050,49 @@ it('leaves unnamed history titles empty for locale-owned row labels', () => {
   item.displayTitle = 'Default workspace'
   const sessions = list(item)
   expect(deriveFlat(sessions, [item.id], noRows, noAttention)[0]?.title).toBe('')
+})
+
+describe('nested Sessions', () => {
+  const nesting = (rows: Record<string, readonly [string, NestedSession['state']]>): SessionNesting =>
+    new Map(Object.entries(rows).map(([id, [parentId, state]]) => [sid(id), { parentId: sid(parentId), state }]))
+  const tasks = nesting({
+    stopped: ['main', 'stopped'], ready: ['main', 'ready'], failed: ['main', 'failed'],
+    working: ['main', 'working'], asking: ['main', 'working'], waiting: ['main', 'waiting'],
+  })
+  const sessions = list(
+    summary('main', 1), summary('other', 2), summary('stopped', 9), summary('ready', 8), summary('failed', 7),
+    summary('working', 6), summary('asking', 5), summary('waiting', 10),
+  )
+  const members = ['main', 'other', 'stopped', 'ready', 'failed', 'working', 'asking', 'waiting']
+  const statuses: SessionStatusSnapshot = new Map([[sid('asking'), status({ kind: 'question' } as SessionPendingInteraction)]])
+  const shape = (rows: readonly SessionNode[]) => rows.map(row => [row.id, row.nested?.map(child => child.id)])
+  const order = ['waiting', 'asking', 'working', 'failed', 'ready', 'stopped']
+
+  it('places Sessions under their parent row in every list, those awaiting someone first', () => {
+    const state = { ...noRows, nesting: tasks }
+    expect(shape(deriveFlat(sessions, members.map(sid), state, statuses))).toEqual([['main', order], ['other', undefined]])
+    const [group] = deriveGroups(sessions, [workspace('w', members)], state, statuses, view(['w']))
+    expect(group!.sessionCount).toBe(2)
+    expect(shape(group!.sessions)).toEqual([['main', order], ['other', undefined]])
+    expect(shape(deriveGroups(sessions, [], state, statuses, view([UNGROUPED_KEY]))[0]!.sessions)).toEqual([['other', undefined], ['main', order]])
+  })
+
+  it('keeps a Session top-level when its parent is not listed or is nested itself', () => {
+    const state = { ...noRows, nesting: nesting({ lost: ['gone', 'working'], child: ['main', 'working'], grandchild: ['child', 'working'], unlisted: ['main', 'working'] }) }
+    const rows = list(summary('main', 1), summary('lost', 1), summary('child', 1), summary('grandchild', 1))
+    expect(shape(deriveFlat(rows, ['main', 'lost', 'child', 'grandchild'].map(sid), state, noAttention)))
+      .toEqual([['main', ['child']], ['lost', undefined], ['grandchild', undefined]])
+  })
+
+  it('hides nested rows with an archived parent and lists an archived one alone in the archived-only view', () => {
+    const nested = nesting({ child: ['main', 'ready'] })
+    const rows = list(summary('main', 1), summary('child', 1))
+    const flat = (archivedIds: readonly string[], archivedFilter: ArchivedFilter) =>
+      shape(deriveFlat(rows, ['main', 'child'].map(sid), { ...rowState({ archived: archivedIds, archivedFilter }), nesting: nested }, noAttention))
+    expect(flat(['main'], 'default')).toEqual([])
+    expect(flat(['child'], 'default')).toEqual([['main', undefined]])
+    expect(flat(['child'], 'show')).toEqual([['main', ['child']]])
+    expect(flat(['child'], 'only')).toEqual([['child', undefined]])
+    expect(flat(['main', 'child'], 'only')).toEqual([['main', ['child']]])
+  })
 })

@@ -23,6 +23,7 @@ import type { RowToast } from '../src/client/contract/slots.ts'
 import { DirectoryBrowseError, UiWorkspaceService } from '../src/client/navigation.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { createWorkspaceViewStore, FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
+import type { SessionNesting } from '../src/client/nesting.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -1811,5 +1812,26 @@ describe('UiWorkspaceService', () => {
     await expect(b.uiWorkspace.createDirectory('/home/u', 'new')).rejects.toMatchObject({
       rpcError: { code: 'directory-picker/exists' },
     })
+  })
+})
+
+describe('nestSessions', () => {
+  it('merges the contributed nestings, follows their changes, and drops them with their owner', async () => {
+    const b = bench()
+    const nested = (parentId: string, state: 'working' | 'ready') => ({ parentId: sid(parentId), state })
+    const first = createSnapshotStore<SessionNesting>(new Map([[sid('a'), nested('main', 'working')]]))
+    const second = createSnapshotStore<SessionNesting>(new Map([[sid('a'), nested('late', 'ready')], [sid('b'), nested('main', 'ready')]]))
+    const rows = () => Object.fromEntries(b.uiWorkspace.sessionNesting.getSnapshot())
+    expect(rows()).toEqual({})
+    const withdraw = b.uiWorkspace.nestSessions(first)
+    const plugin = b.ctx.plugin({ inject: ['uiWorkspace'], apply(ctx) { ctx.uiWorkspace.nestSessions(second) } })
+    await plugin
+    expect(rows()).toEqual({ a: nested('main', 'working'), b: nested('main', 'ready') })
+    first.set(new Map([[sid('a'), nested('main', 'ready')]]))
+    expect(rows().a).toEqual(nested('main', 'ready'))
+    withdraw()
+    expect(rows().a).toEqual(nested('late', 'ready'))
+    await plugin.dispose()
+    expect(rows()).toEqual({})
   })
 })

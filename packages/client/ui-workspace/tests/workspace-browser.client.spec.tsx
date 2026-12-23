@@ -10,6 +10,7 @@ import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-sess
 import type {
   WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { NestedSession, SessionNesting } from '../src/client/nesting.ts'
 import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -158,6 +159,7 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     createWorkspace: vi.fn(async () => workspace('created', [])),
     useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => true, subscribe: () => () => {} }),
     useHeaderActionCount: select => select(0),
+    useSessionNesting: select => select(new Map()),
     useHostInfo: selector => selector({ home: undefined, isLoopback: true }),
     renderSlot: renderDirectoryFlowOnly,
     renderFactorySlot: renderMenuButton,
@@ -3113,5 +3115,131 @@ describe('Sidebar header actions', () => {
     expect(slots.rendered).not.toContain('sidebar.workspaces.header.action')
     expect(markup()).toBe(before)
     expect(buttons()).toEqual(['添加工作区'])
+  })
+})
+
+describe('nested Session rows', () => {
+  type State = NestedSession['state']
+  const nestingOf = (rows: Record<string, State>): SessionNesting =>
+    new Map(Object.entries(rows).map(([id, state]) => [sid(id), { parentId: sid('main'), state }]))
+  /** One Workspace with a main conversation, an ordinary Session, and the given nested Sessions, newest first. */
+  const setup = (rows: Record<string, State>, options: {
+    main?: string
+    overrides?: Partial<WorkspaceBrowserProps>
+    flat?: boolean
+    subagentsOf?: string
+  } = {}) => {
+    localStorage.clear()
+    const preferences = createWorkspaceViewStore().create()
+    preferences.actions.setGroupBy(options.flat === true ? 'flat' : 'workspace')
+    preferences.actions.setGroupExpanded('alpha', true)
+    const ids = Object.keys(rows)
+    return mount({
+      useSessions: hook(sessionState(
+        [summary('main', 5), summary('plain', 4), ...ids.map((id, index) => summary(id, 1_000 - index))],
+        options.main === undefined ? {} : { main: sid(options.main) },
+      )),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['main', 'plain', ...ids])])),
+      useSessionNesting: hook(nestingOf(rows)),
+      ...options.overrides,
+    })
+  }
+  const row = (title: string) => screen.getByText(title, { selector: '[role="treeitem"] *' }).closest<HTMLElement>('[role="treeitem"]')!
+  const rowOrNull = (title: string) => screen.queryByText(title, { selector: '[role="treeitem"] *' })
+  const many = (count: number, state: State): Record<string, State> => Object.fromEntries(Array.from({ length: count }, (_, i) => [`task-${String(i)}`, state]))
+
+  it.each([false, true])('shows unfinished work under its parent and folds it on request (flat: %s)', (flat) => {
+    const { props } = setup({ building: 'working', deciding: 'waiting' }, { flat })
+    const group = row('building').closest<HTMLElement>('[role="group"]')!
+    expect(within(group).getAllByRole('treeitem').map(item => item.textContent)).toEqual([
+      expect.stringContaining('deciding'), expect.stringContaining('building'),
+    ])
+    expect(row('deciding').textContent).toContain('等你处理')
+    expect(row('main').getAttribute('aria-expanded')).toBe('true')
+    expect(row('main').textContent).toContain('1 个任务等你处理')
+    expect(row('plain').hasAttribute('aria-expanded')).toBe(false)
+    fireEvent.click(row('deciding'))
+    expect(props.open).toHaveBeenCalledExactlyOnceWith(sid('deciding'))
+    fireEvent.click(screen.getByRole('button', { name: '收起 2 个任务' }))
+    expect(rowOrNull('building')).toBeNull()
+    expect(props.open).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: '展开 2 个任务' }))
+    expect(rowOrNull('building')).not.toBeNull()
+  })
+
+  it('folds finished work until its parent or one of its rows is viewed', () => {
+    const finished: Record<string, State> = { done: 'ready', broken: 'failed', ended: 'stopped' }
+    setup(finished)
+    expect(rowOrNull('done')).toBeNull()
+    expect(row('main').getAttribute('aria-expanded')).toBe('false')
+    cleanup()
+    setup(finished, { main: 'main' })
+    expect(row('done').textContent).toContain('已完成')
+    expect(row('broken').textContent).toContain('失败')
+    expect(row('ended').textContent).toContain('已停止')
+    cleanup()
+    setup(finished, { main: 'done' })
+    expect(row('done').getAttribute('aria-selected')).toBe('true')
+    expect(row('main').getAttribute('aria-selected')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: '收起 3 个任务' }))
+    expect(row('main').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('summarizes nested work on the parent beside its own activity', () => {
+    const statuses = (rows: Record<string, Partial<SessionStatus>>): Partial<WorkspaceBrowserProps> => ({
+      useSessionStatus: hook(new Map(Object.entries(rows).map(([id, value]) => [
+        sid(id), { running: false, pendingInteraction: undefined, completionUnread: false, completionFailed: false, ...value },
+      ]))),
+    })
+    const labels = () => [...row('main').querySelectorAll('[class*="visuallyHidden"]')].map(label => label.textContent)
+    const tasks: Record<string, State> = { one: 'working', two: 'working' }
+    setup(tasks, { overrides: statuses({ one: { running: true } }) })
+    expect(labels()).toEqual(['1 个任务进行中'])
+    cleanup()
+    setup(tasks, { overrides: statuses({
+      one: { running: true }, two: { running: true }, main: { running: true, completionUnread: true },
+    }) })
+    expect(labels()).toEqual(['进行中', '2 个任务进行中', '未读'])
+    cleanup()
+    setup({ one: 'waiting', two: 'waiting' }, { overrides: statuses({ main: { running: true } }) })
+    expect(labels()).toEqual(['2 个任务等你处理', '进行中'])
+    expect(row('main').textContent).toContain('2 个待处理')
+    cleanup()
+    setup({ one: 'waiting' }, { overrides: statuses({ main: { pendingInteraction: { kind: 'question' } as never } }) })
+    expect(labels()).toEqual(['等待回答', '1 个任务等你处理'])
+    cleanup()
+    // Finished nested work adds nothing, and a nested row shows no unread reminder of its own.
+    setup({ one: 'ready' }, { main: 'one', overrides: statuses({ one: { completionUnread: true } }) })
+    expect(labels()).toEqual([])
+    expect(row('one').textContent).not.toContain('未读')
+  })
+
+  it('shortens a long finished list and expands it on request', () => {
+    setup(many(7, 'ready'), { main: 'main' })
+    expect(rowOrNull('task-4')).not.toBeNull()
+    expect(rowOrNull('task-5')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '展开其余 2 个任务' }))
+    expect(rowOrNull('task-6')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(rowOrNull('task-5')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '展开其余 2 个任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起 7 个任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '展开 7 个任务' }))
+    expect(rowOrNull('task-5')).toBeNull()
+  })
+
+  it('shows every unfinished row of a long list', () => {
+    setup(many(7, 'working'))
+    expect(rowOrNull('task-6')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /展开其余/ })).toBeNull()
+  })
+
+  it('unfolds the list of a nested Session opened from search', () => {
+    const { props } = setup({ done: 'ready' })
+    fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
+    fireEvent.change(screen.getByPlaceholderText(/搜索/), { target: { value: 'done' } })
+    fireEvent.click(screen.getByText('done'))
+    expect(props.open).toHaveBeenCalledExactlyOnceWith(sid('done'))
+    expect(row('done').closest('[role="group"]')).not.toBeNull()
   })
 })

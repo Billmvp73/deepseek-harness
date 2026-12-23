@@ -21,6 +21,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
 import type { StartSessionOptions } from '../navigation.ts'
+import type { SessionNesting } from '../nesting.ts'
 import type {} from './toast.ts'
 import type { createWorkspaceViewStore } from '../stores.ts'
 
@@ -313,6 +314,8 @@ export type WorkspaceBrowserInjected = {
     /** Number of entries in the header's action list; the header renders the list only while it holds one. */
     headerActionCount: HostObservable<number>
     workspaceActionRequest: HostObservable<WorkspaceActionRequest | null>
+    /** Sessions shown under another Session's row. */
+    sessionNesting: HostObservable<SessionNesting>
     /** Instance id of the element that opened the shared context menu. */
     contextMenuOpener: HostObservable<string | null>
     /**
