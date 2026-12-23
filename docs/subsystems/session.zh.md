@@ -1670,9 +1670,17 @@ Source: [`packages/experimental/client-ui-sidechat/src/index.ts`](../../packages
 
 ### `ctx.superagent` — `Superagent`
 
-Service behind `ctx.superagent`.
+Service behind `ctx.superagent` and the `superagent` Remote namespace.
 
 ```ts cordis-catalog
+/**
+ * Stream which Session works for which main conversation: one view on open, then one after each coalesced change,
+ * until the carrier closes the stream or the service stops.
+ * @param signal - cancellation owned by the Remote stream carrier.
+ * @returns whole-view frames.
+ */
+@Remote({ mode: 'stream' }) async *watch(signal: AbortSignal): AsyncIterable<SuperagentView>
+
 /**
  * Create a Session for one task and send it the instructions together with the person's messages of the caller's
  * current Turn. The Session joins the caller's Workspace and starts with its model and permission preset.

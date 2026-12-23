@@ -25,14 +25,16 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 Web 或 Desktop 的插件页启用**超级智能体**，然后用 **Main conversation** 预设新建 Session 并描述工作。profile 也可以在 `dsh.profile.bundles` 中选择 `@deepseek-ai/dsh-superagent`。组合包会挂载任务服务与两个 Agent 预设：
+在 Web 或 Desktop 的插件页启用**超级智能体**，然后用**主对话**预设新建 Session 并描述工作。profile 也可以在 `dsh.profile.bundles` 中选择 `@deepseek-ai/dsh-superagent`。组合包会挂载任务服务与两个 Agent 预设：
 
 | 预设 | 角色 | 工具 |
 |---|---|---|
-| `superagent` | 主对话 | `task_create`、`task_send`、`task_list`、`task_read`、`task_stop`、`ask_user_question` |
+| `superagent` | 主对话 | `task_create`、`task_send`、`task_list`、`task_read`、`task_stop`、`ask_user_question`，以及只读查询：`read`、`read_image`、`grep`、`glob`、`web_search`、`web_fetch` |
 | `superagent-worker` | 完成一个任务 | shell、文件、搜索、后台作业、技能、待办清单、网页，以及 `task_report` |
 
-主对话不能运行命令或编辑文件：Host 会拒绝清单以外的所有工具，包括其他全局插件添加的工具。执行 Session 是同一 Workspace 中的普通根 Session；它以主对话的模型和权限预设启动，出现在 Session 列表中，人也可以直接给它发消息。
+主对话可以读取文件、搜索项目与网页，自行解决小问题。它不能运行命令或编辑文件：Host 会拒绝清单以外的所有工具，包括其他全局插件添加的工具。执行 Session 是同一 Workspace 中的普通根 Session；它以主对话的模型和权限预设启动，人也可以直接给它发消息。
+
+在 Web 与 Desktop 中，侧边栏把执行 Session 显示在其主对话下面，而不是与它并列。有任务未完成或正在查看该对话时，列表展开，需要人处理的任务排在最前。主对话所在行显示任务数量，以及有多少任务需要处理，其中包括等待工具审批的执行 Session。选择任务会打开它的 Session。停用组合包后，执行 Session 是列表中的普通 Session。
 
 任务处于五种状态之一：`working`、`waiting`（需要答复，或未汇报就停下）、`ready`（已有结果）、`failed` 或 `stopped`。给 `waiting`、`ready` 或 `failed` 的任务发消息会让它回到 `working`；`stopped` 的任务不再接收消息。
 
@@ -57,7 +59,7 @@ kind: "package-bundle"
 <details>
 <summary>实现细节——点击展开</summary>
 
-[`src/index.ts`](src/index.ts) 拥有 `ctx.superagent`。它通过 Session 控制器创建执行 Session，在 `superagent` 存储域中为每个任务保存一条记录，并用 `Agent.steer` 投递消息；空闲的接收方会因此开始一个 Turn。[`src/exchange.ts`](src/exchange.ts) 从 Session 日志投影出当前 Turn 中人的消息与 Agent 的最新回复。[`src/tools.ts`](src/tools.ts) 注册单个角色的工具；对主对话，它还会在 `tools/pre-execute` 中拒绝其他工具，并对模型隐藏它们。[`cordis.patch.yml`](cordis.patch.yml) 包含两个预设。
+[`src/index.ts`](src/index.ts) 拥有 `ctx.superagent`。它通过 Session 控制器创建执行 Session，在 `superagent` 存储域中为每个任务保存一条记录，并用 `Agent.steer` 投递消息；空闲的接收方会因此开始一个 Turn。[`src/exchange.ts`](src/exchange.ts) 从 Session 日志投影出当前 Turn 中人的消息与 Agent 的最新回复。[`src/tools.ts`](src/tools.ts) 注册单个角色的工具；对主对话，它还会在 `tools/pre-execute` 中拒绝其他工具，并对模型隐藏它们。[`src/client/mount.ts`](src/client/mount.ts) 跟随 `superagent` Remote 任务归属流，并交给 [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.zh.md#nested-sessions)。[`cordis.patch.yml`](cordis.patch.yml) 包含两个预设。
 
 - 任务属于创建它的 Session。其他 Session 不能读取、发消息或停止它，执行 Session 也不能创建任务。
 - 当前 Turn 中人的消息由程序附上，而不是由模型转述，因此执行 Session 总能收到原话。
@@ -123,8 +125,7 @@ Task "<title>" (<task id>) reported ready.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **共用目录**——同一主对话的执行 Session 在同一目录工作，可能修改同一文件。尚未接入工作树隔离。
-- **审批留在执行 Session**——等待工具审批的执行 Session 只在自己的界面显示审批；主对话与任务状态不会变化。
-- **没有任务视图**——客户端没有任务列表；人可以询问主对话，或从 Session 列表打开执行 Session。
+- **审批留在执行 Session**——侧边栏会标出等待工具审批的执行 Session，但人要在该 Session 中答复，主对话不会得知。
 - **Host 崩溃**——执行中的任务会保持 `working`，直到该 Session 再次打开；届时主对话会得知 Turn 被中断。
 - **没有并发上限**——每次 `task_create` 都会立即启动 Session。
 - **后台作业**——为等待作业而结束 Turn 且未汇报的执行 Session 会被描述为已停下；作业唤醒它后任务回到 `working`。

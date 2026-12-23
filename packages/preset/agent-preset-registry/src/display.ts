@@ -14,12 +14,16 @@ interface PresetLocaleKeys {
   readonly description: BuiltInPresetCopyKey
 }
 
+const SUPERAGENT_WORKER_PRESET = 'superagent-worker'
+
 const BUILT_IN_PRESET_KEYS: Readonly<Partial<Record<string, PresetLocaleKeys>>> = {
   standard: { name: 'presetStandardName', description: 'presetStandardDescription' },
   chat: { name: 'presetChatName', description: 'presetChatDescription' },
   ptc: { name: 'presetPtcName', description: 'presetPtcDescription' },
   minimal: { name: 'presetMinimalName', description: 'presetMinimalDescription' },
   cordis: { name: 'presetCordisName', description: 'presetCordisDescription' },
+  superagent: { name: 'presetSuperagentName', description: 'presetSuperagentDescription' },
+  [SUPERAGENT_WORKER_PRESET]: { name: 'presetSuperagentWorkerName', description: 'presetSuperagentWorkerDescription' },
 }
 
 /**

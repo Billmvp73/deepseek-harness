@@ -182,6 +182,30 @@ describe('messages between the main conversation and a worker', () => {
   })
 })
 
+describe('task view for Clients', () => {
+  it('streams the current tasks, then every change, and ends with the carrier or the service', async () => {
+    const run = await boot(workers(() => ({ hang: true })))
+    const carrier = new AbortController()
+    const frames = run.ctx.superagent.watch(carrier.signal)[Symbol.asyncIterator]()
+    expect((await frames.next()).value).toEqual({ tasks: [] })
+    const changed = frames.next()
+    const { id, worker } = await task(run)
+    const placed = { mainSessionId: run.main.id, sessionId: worker.id }
+    expect((await changed).value).toEqual({ tasks: [{ ...placed, state: 'working' }] })
+    run.ctx.superagent.stop(run.main, id)
+    expect((await frames.next()).value).toEqual({ tasks: [{ ...placed, state: 'stopped' }] })
+    const aborted = frames.next()
+    carrier.abort()
+    expect((await aborted).done).toBe(true)
+
+    const later = run.ctx.superagent.watch(signal())[Symbol.asyncIterator]()
+    await later.next()
+    const stopped = later.next()
+    await run.stop()
+    expect((await stopped).done).toBe(true)
+  })
+})
+
 describe('refusals', () => {
   it('refuses unknown tasks, tasks of another conversation, nested tasks, and reports from other Sessions', async () => {
     const run = await boot(workers(() => ({ hang: true })))

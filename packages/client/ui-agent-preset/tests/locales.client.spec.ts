@@ -1,4 +1,4 @@
-/** Web-localized copy for the five shipped presets and declared copy for every other row. */
+/** Web-localized copy for the shipped presets and declared copy for every other row. */
 
 import { describe, expect, it } from 'vitest'
 import { en, ja, presetDisplayText, zh } from '../src/client/locales.ts'
@@ -12,6 +12,8 @@ describe('preset display copy', () => {
     ['ptc', 'presetPtcName', 'presetPtcDescription'],
     ['minimal', 'presetMinimalName', 'presetMinimalDescription'],
     ['cordis', 'presetCordisName', 'presetCordisDescription'],
+    ['superagent', 'presetSuperagentName', 'presetSuperagentDescription'],
+    ['superagent-worker', 'presetSuperagentWorkerName', 'presetSuperagentWorkerDescription'],
   ] as const)('localizes the shipped %s preset in English, Chinese, and Japanese', (id, nameKey, descriptionKey) => {
     const preset = { id }
 

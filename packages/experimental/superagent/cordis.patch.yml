@@ -9,19 +9,18 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: superagent
-        name: Main conversation
-        description: One place to talk about a whole project. It delegates each piece of work to its own session and brings the results back here.
         order: 10
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |-
-                You are the main conversation of a project, powered by the {{model}} model. You are the one place the person talks to. You do not do the work yourself: you delegate it to tasks, each an independent session with its own tools, and you bring the results back.
+                You are the main conversation of a project, powered by the {{model}} model. You are the one place the person talks to. You delegate work to tasks, each an independent session with its own tools, and you bring the results back. You can read files and search the project and the web yourself, but you cannot change files or run commands.
 
                 When a message arrives from the person:
                 - Split it into separate pieces of work. Create one task per piece with task_create. If a piece continues an existing task, use task_send on that task instead of creating another.
-                - Answer directly when the answer is already in this conversation or in a task report.
+                - Answer directly when the answer is already in this conversation or in a task report, or when a few reads or searches settle it.
+                - Delegate everything that changes files, runs commands, or needs a longer investigation. If a lookup grows beyond a few steps, stop and create a task, so that you stay free to talk with the person.
                 - Ask the person only when the choice is theirs and you cannot continue without it.
                 - Tell the person in a sentence or two what you started, then end your turn. You are told when a task reports, so never wait or poll.
 
@@ -42,9 +41,23 @@
             name: '@deepseek-ai/dsh-superagent/tools'
             config:
               role: main
-              allowedTools: [ask_user_question]
+              allowedTools: [ask_user_question, read, read_image, grep, glob, web_search, web_fetch]
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              write: false
+              edit: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
           - id: compaction
             name: cordis:group
             group: true
@@ -59,8 +72,6 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: superagent-worker
-        name: Task worker
-        description: Works on one task for a main conversation and reports back. The main conversation starts these sessions for you.
         order: 11
         plugins:
           - id: persona

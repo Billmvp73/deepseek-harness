@@ -5250,7 +5250,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-superagent`
 
-- `inject`: `agents` · `sessionController` · `sessionProjections` · `storageDomain` · `workspaceRegistry`
+- `inject`: `agents` · `sessionController` · `sessionProjections` · `storageDomain` · `typert` · `workspaceRegistry`
 - `source`: [`packages/experimental/superagent/src/index.ts`](../packages/experimental/superagent/src/index.ts)
 
 ```ts config-catalog

@@ -1,5 +1,6 @@
 /** One main conversation delegates through the shipped bundle, receives every outcome, and cannot do the work itself. */
 import { afterEach, describe, expect, it } from 'vitest'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import { boot, call, cleanup, deliveries, agentOf, eventually, say, type ModelRequest, type Reply } from './helpers/harness.ts'
 
 afterEach(cleanup)
@@ -57,6 +58,25 @@ describe('superagent bundle', () => {
     expect(deliveries(run.main)[0]!.text).toContain('stopped working without calling task_report. Its turn ended normally')
     expect(deliveries(run.main)[0]!.text).toContain('I changed the login handler.')
     expect(run.ctx.superagent.list(run.main)[0]).toMatchObject({ state: 'waiting', summary: 'I changed the login handler.' })
+  })
+
+  it('lets the main conversation look things up and refuses every change', async () => {
+    const run = await boot(() => ({ text: 'Noted.' }))
+    for (const name of ['read', 'read_image', 'grep', 'glob', 'web_search', 'web_fetch', 'write', 'edit', 'apply_patch']) {
+      run.ctx.tools.register(defineTool({
+        name, description: name, parameters: {}, output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: () => Promise.resolve('ran'),
+      }))
+    }
+    say(run.main, 'What does the readme say?')
+    await eventually(() => { expect(run.requests).toHaveLength(1) })
+    const lookups = ['read', 'read_image', 'grep', 'glob', 'web_search', 'web_fetch']
+    expect(run.requests[0]!.tools).toEqual(expect.arrayContaining(lookups))
+    for (const name of lookups) expect((await call(run.ctx, run.main, name)).value).toBe('ran')
+    for (const name of ['write', 'edit', 'apply_patch']) {
+      expect(run.requests[0]!.tools).not.toContain(name)
+      expect((await call(run.ctx, run.main, name)).isError).toBe(true)
+    }
   })
 
   it('refuses a shell command from the main conversation and lets its worker run one', async () => {

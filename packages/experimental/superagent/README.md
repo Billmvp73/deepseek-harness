@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Give a project one conversation to talk to. The main conversation splits a request into tasks, starts one independent Session per task, and brings each result back, so a person follows the project without opening every Session. The Host records each task and tells the main conversation when a worker stops without a report.
+Give a project one conversation to talk to. The main conversation answers small questions, splits larger requests into tasks, starts one independent Session per task, and brings each result back, so a person follows the project without opening every Session. The Host records each task and tells the main conversation when a worker stops without a report.
 
 ## Table of Contents
 
@@ -29,10 +29,12 @@ In Web or Desktop, enable **Super agent** on the Plugins page, then start a Sess
 
 | Preset | Role | Tools |
 |---|---|---|
-| `superagent` | Main conversation | `task_create`, `task_send`, `task_list`, `task_read`, `task_stop`, `ask_user_question` |
+| `superagent` | Main conversation | `task_create`, `task_send`, `task_list`, `task_read`, `task_stop`, `ask_user_question`, and read-only lookups: `read`, `read_image`, `grep`, `glob`, `web_search`, `web_fetch` |
 | `superagent-worker` | Works on one task | shell, files, search, jobs, skills, to-do list, web, and `task_report` |
 
-The main conversation cannot run commands or edit files: the Host refuses every tool outside its list, including tools that other global plugins add. A worker is an ordinary root Session in the same Workspace; it starts with the main conversation's model and permission preset, appears in the Session list, and accepts messages from a person directly.
+The main conversation reads files and searches the project and the web to settle small questions itself. It cannot run commands or edit files: the Host refuses every tool outside its list, including tools that other global plugins add. A worker is an ordinary root Session in the same Workspace; it starts with the main conversation's model and permission preset and accepts messages from a person directly.
+
+In Web and Desktop, the sidebar shows a worker under its main conversation instead of beside it. The list is open while a task is unfinished or the conversation is viewed, and tasks that need someone come first. The main conversation's row counts its tasks and says how many need someone, including a worker that waits for a tool approval. Selecting a task opens its Session. While the bundle is disabled, workers are ordinary Sessions in the list.
 
 A task is in one of five states: `working`, `waiting` (the worker needs an answer or stopped without a report), `ready` (a result is available), `failed`, or `stopped`. A message to a `waiting`, `ready`, or `failed` task returns it to `working`; a `stopped` task accepts no more messages.
 
@@ -57,7 +59,7 @@ To change what the main conversation may use, copy the preset and set `allowedTo
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-[`src/index.ts`](src/index.ts) owns `ctx.superagent`. It creates workers through the Session controller, stores one record per task in the `superagent` storage domain, and delivers messages with `Agent.steer`, which starts a Turn on an idle recipient. [`src/exchange.ts`](src/exchange.ts) projects from the Session log the person's messages of the current Turn and the Agent's latest reply. [`src/tools.ts`](src/tools.ts) registers the tools of one role; for the main conversation it also denies other tools in `tools/pre-execute` and hides them from the model. [`cordis.patch.yml`](cordis.patch.yml) holds both presets.
+[`src/index.ts`](src/index.ts) owns `ctx.superagent`. It creates workers through the Session controller, stores one record per task in the `superagent` storage domain, and delivers messages with `Agent.steer`, which starts a Turn on an idle recipient. [`src/exchange.ts`](src/exchange.ts) projects from the Session log the person's messages of the current Turn and the Agent's latest reply. [`src/tools.ts`](src/tools.ts) registers the tools of one role; for the main conversation it also denies other tools in `tools/pre-execute` and hides them from the model. [`src/client/mount.ts`](src/client/mount.ts) follows the `superagent` Remote stream of task placements and hands it to [`ctx.uiWorkspace.nestSessions`](../../client/ui-workspace/README.md#nested-sessions). [`cordis.patch.yml`](cordis.patch.yml) holds both presets.
 
 - A task belongs to the Session that created it. Other Sessions cannot read, message, or stop it, and a worker cannot create tasks.
 - The person's messages of the current Turn are attached by the program, not by the model, so a worker always receives the original wording.
@@ -123,8 +125,7 @@ The preset keeps a fixed prefix. Instructions append to the history.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Shared directory** — workers of one main conversation work in the same directory and can change the same file. Worktree isolation is not connected.
-- **Approvals stay in the worker** — a worker waiting for a tool approval shows it only in its own Session; the main conversation and its task state do not change.
-- **No task view** — the client has no task list; a person asks the main conversation, or opens the worker from the Session list.
+- **Approvals stay in the worker** — the sidebar marks a worker that waits for a tool approval, but a person answers it in the worker's Session, and the main conversation is not told.
 - **Host crash** — a task whose worker was running stays `working` until that Session is opened again; then the main conversation is told that the Turn was interrupted.
 - **No concurrency limit** — each `task_create` starts a Session at once.
 - **Background jobs** — a worker that ends its Turn to wait for a job without a report is described as stopped; the task returns to `working` when the job wakes it.

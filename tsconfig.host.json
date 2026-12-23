@@ -240,7 +240,7 @@
     { "path": "./packages/session-query/session-query-sqlite" },
     { "path": "./packages/account/deepseek-chat-import/tsconfig.host.json" },
     { "path": "./packages/experimental/session-auto-resume/tsconfig.host.json" },
-    { "path": "./packages/experimental/superagent" },
+    { "path": "./packages/experimental/superagent/tsconfig.host.json" },
     { "path": "./packages/session-query/session-log-export/tsconfig.host.json" },
     { "path": "./packages/settings/settings" },
     { "path": "./packages/credentials/credentials" },

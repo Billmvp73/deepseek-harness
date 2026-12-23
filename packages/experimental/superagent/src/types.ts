@@ -1,7 +1,7 @@
 /** Task records shared by the superagent service and its callers. */
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 /** Identity of one task a main conversation created. */
 export type TaskId = Branded<'SuperagentTaskId'>
@@ -33,6 +33,18 @@ export interface TaskRecord {
   readonly createdAt: number
   /** Epoch milliseconds of the latest change. */
   readonly updatedAt: number
+}
+
+/** One task as a Client places it. */
+export interface TaskPlacement {
+  readonly mainSessionId: SessionId
+  readonly sessionId: SessionId
+  readonly state: TaskState
+}
+
+/** Every recorded task, for the Client's Session list. */
+export interface SuperagentView {
+  readonly tasks: readonly TaskPlacement[]
 }
 
 /** A worker's account of its own task. */

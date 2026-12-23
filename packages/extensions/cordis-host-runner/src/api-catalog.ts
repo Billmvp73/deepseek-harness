@@ -5551,9 +5551,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'superagent',
-    summary: 'Service behind `ctx.superagent`.',
-    description: 'Service behind `ctx.superagent`.',
+    summary: 'Service behind `ctx.superagent` and the `superagent` Remote namespace.',
+    description: 'Service behind `ctx.superagent` and the `superagent` Remote namespace.',
     methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *watch(signal: AbortSignal): AsyncIterable<SuperagentView>',
+        description: 'Stream which Session works for which main conversation: one view on open, then one after each coalesced change, until the carrier closes the stream or the service stops.',
+        parameters: [{ name: 'signal', description: 'cancellation owned by the Remote stream carrier.' }],
+        returns: 'whole-view frames.',
+      },
       {
         signature: 'async create(main: Agent, request: TaskRequest, signal: AbortSignal): Promise<TaskRecord>',
         description: 'Create a Session for one task and send it the instructions together with the person\'s messages of the caller\'s current Turn. The Session joins the caller\'s Workspace and starts with its model and permission preset. A failure after the Session was created leaves that Session without instructions.',
@@ -13345,6 +13351,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SubprocessTerminalSpawnSpec {\n    argv: readonly string[];\n    cwd: string;\n    env?: Record<string, string> | undefined;\n    rows: number;\n    cols: number;\n    terminalType: string;\n    shellActivity?: boolean | undefined;\n    graceMs: number;\n    signal?: AbortSignal | undefined;\n}',
   },
   {
+    name: 'SuperagentView',
+    declaration: 'export interface SuperagentView {\n    readonly tasks: readonly TaskPlacement[];\n}',
+  },
+  {
     name: 'SurfaceEvent',
     declaration: 'export type SurfaceEvent = SessionEvent<SurfaceEventType>;',
   },
@@ -13475,6 +13485,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TaskId',
     declaration: 'export type TaskId = Branded<\'SuperagentTaskId\'>;',
+  },
+  {
+    name: 'TaskPlacement',
+    declaration: 'export interface TaskPlacement {\n    readonly mainSessionId: SessionId;\n    readonly sessionId: SessionId;\n    readonly state: TaskState;\n}',
   },
   {
     name: 'TaskRecord',

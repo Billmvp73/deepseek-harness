@@ -10,21 +10,27 @@ import Schema from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { superagentDomain } from './domain.ts'
 import { SuperagentError } from './error.ts'
 import { exchangeProjection, type ExchangeState } from './exchange.ts'
 import { boundTail, dispatchText, followUpText, reportText, unreportedOutcome, unreportedText } from './messages.ts'
-import type { TaskDetail, TaskId, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState } from './types.ts'
+import type {
+  SuperagentView, TaskDetail, TaskId, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState,
+} from './types.ts'
 
 export { SuperagentError, type SuperagentErrorCode } from './error.ts'
-export type { TaskDetail, TaskId, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState } from './types.ts'
+export type {
+  SuperagentView, TaskDetail, TaskId, TaskPlacement, TaskRecord, TaskReport, TaskReportState, TaskRequest, TaskState,
+} from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -55,6 +61,9 @@ export interface Config {
   maxQuotedChars: number
 }
 
+/** Most characters of a task title in the one-line summary recorded with each message. */
+const NOTICE_TITLE_MAX_CHARS = 100
+
 type MessageEvent = 'assigned' | 'message' | 'report' | 'unreported-end'
 
 const REPORTED_STATES: Readonly<Record<TaskReportState, TaskState>> = {
@@ -64,9 +73,9 @@ const REPORTED_STATES: Readonly<Record<TaskReportState, TaskState>> = {
   failed: 'failed',
 }
 
-/** Service behind `ctx.superagent`. */
-export default class Superagent extends Service {
-  static inject = ['agents', 'sessionController', 'sessionProjections', 'storageDomain', 'workspaceRegistry']
+/** Service behind `ctx.superagent` and the `superagent` Remote namespace. */
+export default class Superagent extends TypertRemoteService {
+  static inject = ['agents', 'sessionController', 'sessionProjections', 'storageDomain', 'typert', 'workspaceRegistry']
   static Config: Schema<Config> = Schema.object({
     workerPreset: Schema.string().default('superagent-worker')
       .description('Agent preset of every worker Session.'),
@@ -80,6 +89,8 @@ export default class Superagent extends Service {
   /** Workers whose current Turn already sent a report that needs attention. */
   private readonly reported = new Set<SessionId>()
   private readonly deliveries = new Set<Promise<void>>()
+  private readonly listeners = new Set<() => void>()
+  private view: SuperagentView = { tasks: [] }
   private writes: Promise<void> = Promise.resolve()
   private stopping = false
   private domain!: Domain<typeof superagentDomain>
@@ -101,6 +112,8 @@ export default class Superagent extends Service {
     this.domain = domain
     ctx.effect(() => async () => {
       this.stopping = true
+      // Open streams end, so a browser reopens them on the next instance.
+      for (const listener of [...this.listeners]) listener()
       await Promise.allSettled(this.deliveries)
       await this.writes
       await domain.close()
@@ -109,7 +122,38 @@ export default class Superagent extends Service {
       this.tasks.set(id, task)
       this.byWorker.set(task.sessionId, id)
     }
+    this.publish()
     ctx.on('session/event', (session, event) => { this.observe(session, event) })
+  }
+
+  /**
+   * Stream which Session works for which main conversation: one view on open, then one after each coalesced change,
+   * until the carrier closes the stream or the service stops.
+   * @param signal - cancellation owned by the Remote stream carrier.
+   * @returns whole-view frames.
+   */
+  @Remote({ mode: 'stream' })
+  async *watch(signal: AbortSignal): AsyncIterable<SuperagentView> {
+    let changed = Promise.withResolvers<void>()
+    const notify = (): void => { changed.resolve() }
+    this.listeners.add(notify)
+    signal.addEventListener('abort', notify, { once: true })
+    try {
+      // Every publication replaces `view`, so comparing identity sends a burst as one frame.
+      let sent: SuperagentView | undefined
+      while (!signal.aborted && !this.stopping) {
+        if (this.view === sent) {
+          await changed.promise
+          changed = Promise.withResolvers<void>()
+        } else {
+          sent = this.view
+          yield sent
+        }
+      }
+    } finally {
+      this.listeners.delete(notify)
+      signal.removeEventListener('abort', notify)
+    }
   }
 
   /**
@@ -141,6 +185,7 @@ export default class Superagent extends Service {
     await this.domain.table('tasks').put(task.id, task)
     this.tasks.set(task.id, task)
     this.byWorker.set(worker.id, task.id)
+    this.publish()
     this.post(worker, task, 'assigned', dispatchText(request.title, request.instructions, quoted))
     return task
   }
@@ -238,6 +283,11 @@ export default class Superagent extends Service {
     return updated
   }
 
+  private publish(): void {
+    this.view = { tasks: [...this.tasks.values()].map(({ mainSessionId, sessionId, state }) => ({ mainSessionId, sessionId, state })) }
+    for (const listener of this.listeners) listener()
+  }
+
   private taskOf(worker: SessionId): TaskRecord | undefined {
     const taskId = this.byWorker.get(worker)
     return taskId === undefined ? undefined : this.tasks.get(taskId)
@@ -290,10 +340,11 @@ export default class Superagent extends Service {
 
   /** Queue one message for the recipient's nearest step; an idle recipient starts a Turn. */
   private post(recipient: Agent, task: TaskRecord, event: MessageEvent, text: string): void {
+    const title = Array.from(task.title).slice(0, NOTICE_TITLE_MAX_CHARS).join('')
     this.owner.agents.withoutInitiator(() => {
       recipient.steer(createUserMessage({
         content: [{ type: 'text', text }],
-        source: { kind: 'superagent', taskId: task.id, event, form: 'notice', summary: boundContextSummary(`${task.title}: ${task.state}`) },
+        source: { kind: 'superagent', taskId: task.id, event, form: 'notice', summary: `${title}: ${task.state}` },
       }))
     })
   }
@@ -304,6 +355,7 @@ export default class Superagent extends Service {
     const { id } = current
     const task: TaskRecord = { ...kept, ...change, updatedAt: Date.now() }
     this.tasks.set(id, task)
+    this.publish()
     this.writes = this.writes.then(() => this.domain.table('tasks').put(id, task)).catch((error: unknown) => {
       this.owner.logger.warn(`superagent: task "${id}" was not saved`, error)
     })

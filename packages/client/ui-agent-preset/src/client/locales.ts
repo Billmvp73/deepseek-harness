@@ -27,6 +27,10 @@ export type AgentPresetSettingsKey =
   | 'presetMinimalDescription'
   | 'presetCordisName'
   | 'presetCordisDescription'
+  | 'presetSuperagentName'
+  | 'presetSuperagentDescription'
+  | 'presetSuperagentWorkerName'
+  | 'presetSuperagentWorkerDescription'
   | 'inUse'
   | 'noDescription'
   | 'brokenBadge'
@@ -73,6 +77,10 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetCordisName: 'Creator mode',
   presetCordisDescription:
     'Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.',
+  presetSuperagentName: 'Main conversation',
+  presetSuperagentDescription: 'One place to talk about a whole project. It answers small questions, hands each piece of work to its own session, and brings the results back.',
+  presetSuperagentWorkerName: 'Task worker',
+  presetSuperagentWorkerDescription: 'Works on one task for a main conversation and reports back. The main conversation starts these sessions for you.',
 
   inUse: 'New task default',
 
@@ -121,6 +129,10 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetMinimalDescription: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
   presetCordisName: '创造模式',
   presetCordisDescription: '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',
+  presetSuperagentName: '主对话',
+  presetSuperagentDescription: '在一个对话里管理整个项目。小问题直接回答，每件工作交给单独的会话去做，再把结果带回来。',
+  presetSuperagentWorkerName: '任务会话',
+  presetSuperagentWorkerDescription: '为主对话完成一项任务并汇报。由主对话自动创建，无需手动选择。',
 
   inUse: '新任务默认',
 
@@ -174,6 +186,10 @@ export const ja = {
   'presetMinimalDescription': 'エージェントはターミナルと画像読み取りを使用し、コンテキスト圧縮にも対応します。基本的な性能のテストや比較に役立ちます。',
   'presetCordisName': 'クリエイターモード',
   'presetCordisDescription': '会話を通じて DSH をカスタマイズします。機能や UI を追加するプラグインをエージェントに書かせたり、ツールとプロンプトを組み合わせて独自のモードを作成したりできます。',
+  presetSuperagentName: 'メイン会話',
+  presetSuperagentDescription: 'プロジェクト全体を1つの会話で進めます。簡単な質問にはその場で答え、作業はそれぞれ別のセッションに任せて結果を持ち帰ります。',
+  presetSuperagentWorkerName: 'タスク担当',
+  presetSuperagentWorkerDescription: 'メイン会話のタスクを1つ担当し、結果を報告します。メイン会話が自動的に開始します。',
   'inUse': '新しいタスクの既定',
   'noDescription': '説明はありません。',
   'brokenBadge': '読み込みに失敗',
@@ -221,6 +237,10 @@ export const es = {
   presetCordisName: 'Modo creador',
   presetCordisDescription:
     'Personaliza DSH a través de la conversación. Deje que el agente escriba complementos que agreguen funciones o interfaz de usuario, o combine herramientas e indicaciones para crear su propio modo.',
+  presetSuperagentName: 'Conversación principal',
+  presetSuperagentDescription: 'Un solo lugar para hablar de todo un proyecto. Responde preguntas breves, asigna cada trabajo a su propia sesión y le trae los resultados.',
+  presetSuperagentWorkerName: 'Sesión de tarea',
+  presetSuperagentWorkerDescription: 'Realiza una tarea para una conversación principal e informa del resultado. La conversación principal inicia estas sesiones.',
 
   inUse: 'Nueva tarea predeterminada',
 
@@ -274,6 +294,10 @@ export const fr = {
   presetCordisName: 'Mode Créateur',
   presetCordisDescription:
     "Personnalisez DSH via la conversation. Laissez l'agent écrire des plugins qui ajoutent des fonctionnalités ou une interface utilisateur, ou combinez des outils et des invites pour créer votre propre mode.",
+  presetSuperagentName: 'Conversation principale',
+  presetSuperagentDescription: 'Un seul endroit pour parler de tout un projet. Elle répond aux petites questions, confie chaque travail à sa propre session et rapporte les résultats.',
+  presetSuperagentWorkerName: 'Session de tâche',
+  presetSuperagentWorkerDescription: 'Réalise une tâche pour une conversation principale et en rend compte. La conversation principale démarre ces sessions.',
 
   inUse: 'Nouvelle tâche par défaut',
 
@@ -327,6 +351,10 @@ export const de = {
   presetCordisName: 'Erstellermodus',
   presetCordisDescription:
     'Passen Sie DSH durch Gespräche an. Lassen Sie den Agenten Plugins schreiben, die Funktionen oder Benutzeroberflächen hinzufügen, oder kombinieren Sie Tools und Eingabeaufforderungen, um Ihren eigenen Modus zu erstellen.',
+  presetSuperagentName: 'Hauptgespräch',
+  presetSuperagentDescription: 'Ein Ort für ein ganzes Projekt. Es beantwortet kleine Fragen, gibt jede Arbeit an eine eigene Sitzung und bringt die Ergebnisse zurück.',
+  presetSuperagentWorkerName: 'Aufgabensitzung',
+  presetSuperagentWorkerDescription: 'Bearbeitet eine Aufgabe für ein Hauptgespräch und berichtet darüber. Das Hauptgespräch startet diese Sitzungen.',
 
   inUse: 'Neuer Aufgabenstandard',
 
@@ -380,6 +408,10 @@ export const ru = {
   presetCordisName: 'Режим автора',
   presetCordisDescription:
     'Настройте DSH через разговор. Позвольте агенту писать плагины, которые добавляют функции или пользовательский интерфейс, или комбинируйте инструменты и подсказки для создания собственного режима.',
+  presetSuperagentName: 'Основной диалог',
+  presetSuperagentDescription: 'Одно место для разговора обо всём проекте. Отвечает на простые вопросы, передаёт каждую работу отдельному сеансу и возвращает результаты.',
+  presetSuperagentWorkerName: 'Сеанс задачи',
+  presetSuperagentWorkerDescription: 'Выполняет одну задачу для основного диалога и сообщает о результате. Эти сеансы запускает основной диалог.',
 
   inUse: 'Новая задача по умолчанию',
 
@@ -433,6 +465,10 @@ export const pt = {
   presetCordisName: 'Modo criador',
   presetCordisDescription:
     'Personalize DSH por meio de conversa. Deixe o agente escrever plug-ins que adicionem recursos ou UI, ou combine ferramentas e prompts para criar seu próprio modo.',
+  presetSuperagentName: 'Conversa principal',
+  presetSuperagentDescription: 'Um só lugar para falar de um projeto inteiro. Responde a perguntas simples, entrega cada trabalho a uma sessão própria e traz os resultados.',
+  presetSuperagentWorkerName: 'Sessão de tarefa',
+  presetSuperagentWorkerDescription: 'Executa uma tarefa para uma conversa principal e relata o resultado. A conversa principal inicia essas sessões.',
 
   inUse: 'Novo padrão de tarefa',
 
